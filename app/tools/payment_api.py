@@ -15,7 +15,8 @@ from typing import Any, Dict, List, Optional
 
 from app.schemas.common import ToolResponse
 from app.tools.finance_escalation import FINANCE_REQUEST_TYPE
-from app.tools.tool_wrapper import ToolError, require_amount, require_id, safe_tool
+from app.common.exceptions import ApprovalRequired, RuleViolation, ToolError
+from app.tools.tool_wrapper import require_amount, require_id, safe_tool
 from db.repository import approval as approval_repository
 from db.repository import orders as order_repository
 from db.repository import payments as payment_repository
@@ -158,16 +159,16 @@ def process_refund(
     payment = debited[0]
     debited_amount = payment.get("amount")
     if not _is_number(debited_amount):
-        raise ToolError("Payment record has an invalid amount.")
+        raise RuleViolation("Payment record has an invalid amount.")
 
     # 3. Never refund more than the amount debited.
     if amount > debited_amount:
-        raise ToolError("Refund amount cannot exceed the amount debited.")
+        raise RuleViolation("Refund amount cannot exceed the amount debited.")
 
     # 4. Finance approval check BEFORE the write.
     reasons = _approval_reasons(order, debited, float(debited_amount))
     if reasons and not _has_finance_approval(order_id, run_id):
-        raise ToolError(
+        raise ApprovalRequired(
             "Finance approval is required before this refund can run: "
             + "; ".join(reasons) + "."
         )

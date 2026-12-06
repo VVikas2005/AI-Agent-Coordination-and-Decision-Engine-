@@ -12,7 +12,8 @@ import logging
 from typing import Optional
 
 from app.schemas.common import ToolResponse
-from app.tools.tool_wrapper import ToolError, require_id, require_text, safe_tool
+from app.common.exceptions import ToolError
+from app.tools.tool_wrapper import require_id, require_text, safe_tool
 from db.repository import customer_history as history_repository
 
 try:  # the repo __init__ spells this module "coustomers"

@@ -3,17 +3,27 @@
 from unittest.mock import DEFAULT, patch
 
 import pytest
+import json
+import logging
+
+from app.common.exceptions import ApprovalRequired, RuleViolation, ToolError
+from app.monitoring import logging_config as lc
+from app.tools.tool_wrapper import safe_tool
 
 from app.schemas.common import ToolResponse
 from app.tools import finance_escalation as fin
 from app.tools import notification as note
 from app.tools import order_api, payment_api, registry
-from db.models import DuplicateRecordError
+from datetime import timedelta
+from db.models import DuplicateRecordError, to_iso, utc_now
 
 ORD = "app.tools.order_api"
 PAY = "app.tools.payment_api"
 FIN = "app.tools.finance_escalation"
 NOTE = "app.tools.notification"
+def delivered(days_ago=2):
+    """ISO timestamp for a delivery N days ago."""
+    return to_iso(utc_now() - timedelta(days=days_ago))
 
 
 # ---------------------------------------------------------------- fixtures
@@ -82,7 +92,7 @@ def test_get_order_rejects_bad_ids(bad):
 
 def test_replacement_created(order_repo):
     original = {"order_id": "ORD-1", "customer_id": "CUST-1", "status": "Delivered",
-                "amount": 999, "items": [{"name": "Earbuds"}]}
+                "delivered_at": delivered(), "amount": 999, "items": [{"name": "Earbuds"}]}
     order_repo.get_order.side_effect = [original, None]
     order_repo.store_order.return_value = {"order_id": "REP-ORD-1"}
     result = order_api.create_replacement_order("ORD-1")
@@ -99,7 +109,8 @@ def test_replacement_not_duplicated(order_repo):
 
 
 def test_replacement_race_condition(order_repo):
-    original = {"order_id": "ORD-1", "customer_id": "CUST-1", "status": "Delivered"}
+    original = {"order_id": "ORD-1", "customer_id": "CUST-1", "status": "Delivered",
+                "delivered_at": delivered()}
     order_repo.get_order.side_effect = [original, None, {"order_id": "REP-ORD-1"}]
     order_repo.store_order.side_effect = DuplicateRecordError("dup")
     result = order_api.create_replacement_order("ORD-1")
@@ -115,12 +126,11 @@ def test_replacement_wrong_status(order_repo):
 
 def test_pickup_booked(order_repo):
     order_repo.get_order.return_value = {"order_id": "ORD-1", "status": "Delivered",
-                                         "status_history": []}
+                                         "delivered_at": delivered(), "status_history": []}
     order_repo.update_order_status.return_value = {"status": "pickup_booked"}
     result = order_api.book_courier_pickup("ORD-1")
     assert result.success and result.data["booked"] is True
     assert result.data["simulated"] is True
-
 
 def test_pickup_not_duplicated(order_repo):
     order_repo.get_order.return_value = {
@@ -135,6 +145,36 @@ def test_pickup_wrong_status(order_repo):
     order_repo.get_order.return_value = {"order_id": "ORD-1", "status": "Failed",
                                          "status_history": []}
     assert not order_api.book_courier_pickup("ORD-1").success
+
+def test_replacement_blocked_after_return_window(order_repo):
+    original = {"order_id": "ORD-1", "customer_id": "CUST-1", "status": "Delivered",
+                "delivered_at": delivered(10)}
+    order_repo.get_order.side_effect = [original, None]
+    result = order_api.create_replacement_order("ORD-1")
+    assert not result.success and "return window" in result.error
+    order_repo.store_order.assert_not_called()
+
+
+def test_replacement_on_day_7_is_allowed(order_repo):
+    original = {"order_id": "ORD-1", "customer_id": "CUST-1", "status": "Delivered",
+                "delivered_at": delivered(7)}
+    order_repo.get_order.side_effect = [original, None]
+    order_repo.store_order.return_value = {"order_id": "REP-ORD-1"}
+    assert order_api.create_replacement_order("ORD-1").success
+
+
+def test_replacement_needs_delivery_date(order_repo):
+    original = {"order_id": "ORD-1", "customer_id": "CUST-1", "status": "Delivered"}
+    order_repo.get_order.side_effect = [original, None]
+    assert not order_api.create_replacement_order("ORD-1").success
+    order_repo.store_order.assert_not_called()
+
+
+def test_pickup_blocked_after_return_window(order_repo):
+    order_repo.get_order.return_value = {"order_id": "ORD-1", "status": "Delivered",
+                                         "delivered_at": delivered(10), "status_history": []}
+    assert not order_api.book_courier_pickup("ORD-1").success
+    order_repo.update_order_status.assert_not_called()
 
 
 # ----------------------------------------------------------- payment tools
@@ -346,3 +386,45 @@ def test_every_tool_returns_toolresponse_on_bad_input(call):
     result = call()
     assert isinstance(result, ToolResponse)
     assert result.success is False and result.data is None and result.error
+
+# ----------------------------------------------------- shared exceptions
+def test_safe_tool_converts_team_exceptions_to_toolresponse():
+    @safe_tool("demo")
+    def raises(exc):
+        raise exc
+
+    for exc in (ToolError("a"), RuleViolation("b"), ApprovalRequired("c")):
+        result = raises(exc)
+        assert isinstance(result, ToolResponse)
+        assert not result.success and result.error == str(exc)
+
+
+def test_safe_tool_hides_unexpected_errors():
+    @safe_tool("demo")
+    def boom():
+        raise RuntimeError("secret=abc123")
+
+    result = boom()
+    assert not result.success and "abc123" not in result.error
+
+
+# ------------------------------------------------------------------ logging
+def _format(message):
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, message, (), None)
+    return json.loads(lc.JsonFormatter().format(record))
+
+
+def test_json_log_has_request_and_run_id():
+    lc.set_log_context(request_id="REQ-1", run_id="RUN-1")
+    try:
+        data = _format("hello")
+    finally:
+        lc.clear_log_context()
+    assert data["request_id"] == "REQ-1" and data["run_id"] == "RUN-1"
+    assert data["message"] == "hello" and data["level"] == "INFO"
+
+
+def test_json_log_redacts_secrets():
+    text = _format("api_key=abc123 password: hunter2 Authorization: Bearer xyz.789")["message"]
+    for secret in ("abc123", "hunter2", "xyz.789"):
+        assert secret not in text    

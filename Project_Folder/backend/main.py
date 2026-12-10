@@ -1,6 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.api.routes.workflows import router as workflows_router
+from backend.llm.ollama import get_ollama_model, get_ollama_status
+
 # Initialize FastAPI application
 app = FastAPI(
     title="AI Agent Coordination & Decision Engine",
@@ -16,12 +19,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(workflows_router)
+
 # Health check endpoint
 @app.get("/health")
 def health_check():
+    ready, message = get_ollama_status()
     return {
         "status": "healthy",
-        "message": "AI Agent Coordination Engine is running"
+        "message": message,
+        "llm_provider": "ollama",
+        "llm_model": get_ollama_model(),
+        "llm_configured": ready,
     }
 
 # Root endpoint

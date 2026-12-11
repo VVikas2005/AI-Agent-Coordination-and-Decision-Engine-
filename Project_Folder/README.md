@@ -1,17 +1,28 @@
 # AI Agent Coordination & Decision Engine
 
-A prototype that uses a local Ollama model to coordinate planning, research,
-analysis, and decision stages. The workflow uses one local model call, has no
-live web/company-data access, and does not persist requests.
+A prototype that uses Anthropic Claude by default to coordinate planning,
+research, analysis, and decision stages. Ollama is also supported. The workflow
+uses one model call, has no live web/company-data access, and does not persist
+requests.
 
 ## Run locally
 
-1. Install Ollama from <https://ollama.com/download> and start it.
-2. Download the model once:
+1. Create a local `.env` file from `.env.example` and set `ANTHROPIC_API_KEY`
+   to your Anthropic API key. Do not commit the `.env` file.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+2. To use Ollama instead, install it from <https://ollama.com/download>, start
+   it, and download the local model:
 
 ```powershell
 ollama pull qwen2.5:3b
 ```
+
+Set `LLM_PROVIDER=ollama` in `.env` to select Ollama. With the default
+`LLM_PROVIDER=anthropic`, the backend sends requests to Anthropic's Messages API.
 
 3. Install backend requirements:
 
@@ -35,11 +46,12 @@ npm run dev
 Open the frontend URL printed by Vite. The API's interactive documentation is
 at `http://127.0.0.1:8000/docs`.
 
-Ollama runs the selected model on your computer without an API key or per-token
-API charge. The initial model download requires internet and disk space.
-Requests go only to the local Ollama service. The research stage does not search
-the web or your enterprise systems; it reports this evidence limitation rather
-than presenting unverified model knowledge as completed research.
+Anthropic API usage may incur charges under your Anthropic account. Workflow
+requests are sent from the backend to the configured provider. Ollama requests
+stay local; Anthropic requests are sent to Anthropic. The research stage does
+not search the web or your enterprise systems; it reports this evidence
+limitation rather than presenting unverified model knowledge as completed
+research.
 
 ## Test
 
@@ -58,7 +70,7 @@ npm run build
 
 ## Project structure
 
-- `backend/` — FastAPI API, agent prompts, local Ollama provider, and workflow orchestration.
+- `backend/` — FastAPI API, agent prompts, Anthropic and Ollama providers, and workflow orchestration.
 - `frontend/` — React + Vite interface for submitting requests and viewing results.
 - `database/` — planned database models and scripts.
 - `tests/` — unit, integration, and end-to-end test suites.

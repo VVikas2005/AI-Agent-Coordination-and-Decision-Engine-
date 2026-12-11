@@ -9,6 +9,7 @@ from backend.workflow.engine import run_workflow
 
 
 class WorkflowTests(unittest.TestCase):
+    @patch.dict("os.environ", {"LLM_PROVIDER": "ollama"})
     @patch("backend.workflow.engine.generate_workflow_output")
     def test_workflow_uses_ollama_output_for_each_agent_stage(
         self, generate_workflow_output

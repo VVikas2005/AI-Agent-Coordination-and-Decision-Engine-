@@ -24,7 +24,7 @@ class WorkflowStep(BaseModel):
 class WorkflowResponse(BaseModel):
     workflow_id: str
     status: Literal["completed"]
-    mode: Literal["ollama"]
+    mode: Literal["anthropic", "ollama"]
     model: str
     request: str
     recommendation: str

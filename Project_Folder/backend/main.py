@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes.workflows import router as workflows_router
-from backend.llm.ollama import get_ollama_model, get_ollama_status
+from backend.llm.provider import get_llm_health
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -24,12 +24,12 @@ app.include_router(workflows_router)
 # Health check endpoint
 @app.get("/health")
 def health_check():
-    ready, message = get_ollama_status()
+    provider, model, ready, message = get_llm_health()
     return {
         "status": "healthy",
         "message": message,
-        "llm_provider": "ollama",
-        "llm_model": get_ollama_model(),
+        "llm_provider": provider,
+        "llm_model": model,
         "llm_configured": ready,
     }
 

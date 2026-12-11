@@ -6,10 +6,17 @@ const API_URL = "http://127.0.0.1:8000";
 function App() {
   const [backendStatus, setBackendStatus] = useState("Checking backend...");
   const [llmConfigured, setLlmConfigured] = useState(false);
+  const [provider, setProvider] = useState("anthropic");
   const [request, setRequest] = useState("");
   const [workflow, setWorkflow] = useState(null);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const providerName =
+    provider === "anthropic"
+      ? "Claude"
+      : provider === "ollama"
+        ? "Ollama"
+        : "AI provider";
 
   useEffect(() => {
     fetch(`${API_URL}/health`)
@@ -21,6 +28,7 @@ function App() {
       })
       .then((data) => {
         setLlmConfigured(data.llm_configured);
+        setProvider(data.llm_provider);
         setBackendStatus(data.message);
       })
       .catch(() => {
@@ -64,24 +72,33 @@ function App() {
   return (
     <main className="app-shell">
       <header className="page-header">
-        <p className="eyebrow">AI AGENT PLATFORM - LOCAL QWEN MODEL</p>
+        <p className="eyebrow">AI AGENT PLATFORM - {providerName.toUpperCase()}</p>
         <h1>Coordination &amp; Decision Engine</h1>
         <p className="intro">
-          Qwen 2.5 coordinates planning, research, analysis, and decision stages
-          locally on your computer. No API key is needed.
+          {providerName} coordinates planning, research, analysis, and decision
+          stages.
         </p>
         <p className="backend-status" role="status">
           <span
             className={
-              backendStatus.includes("Ollama ready") ? "status-dot is-online" : "status-dot"
+              llmConfigured ? "status-dot is-online" : "status-dot"
             }
           />
           {backendStatus}
         </p>
         {!llmConfigured && (
           <p className="setup-hint">
-            Start Ollama and download the model with{" "}
-            <code>ollama pull qwen2.5:3b</code>, then refresh this page.
+            {provider === "anthropic" ? (
+              <>
+                Add your Anthropic API key as <code>ANTHROPIC_API_KEY</code> in
+                the backend <code>.env</code> file, then restart the backend.
+              </>
+            ) : (
+              <>
+                Start Ollama and download the configured model, then refresh
+                this page.
+              </>
+            )}
           </p>
         )}
       </header>
@@ -100,8 +117,8 @@ function App() {
             rows={4}
           />
           <p className="local-model-note">
-            Requests are sent to the Ollama service on this computer and are not
-            sent to a hosted LLM API.
+            Requests are sent to the configured AI provider. With Anthropic,
+            request data is sent to Anthropic's API.
           </p>
           <div className="form-footer">
             <span>{request.length}/2000 characters</span>
@@ -109,7 +126,9 @@ function App() {
               type="submit"
               disabled={isSubmitting || !request.trim() || !llmConfigured}
             >
-              {isSubmitting ? "Running local workflow..." : "Run Qwen workflow"}
+              {isSubmitting
+                ? "Running workflow..."
+                : `Run ${providerName} workflow`}
             </button>
           </div>
         </form>
@@ -127,7 +146,9 @@ function App() {
               <p className="eyebrow">WORKFLOW {workflow.workflow_id}</p>
               <h2 id="result-heading">Recommendation</h2>
             </div>
-            <span className="demo-badge">OLLAMA - {workflow.status}</span>
+            <span className="demo-badge">
+              {workflow.mode.toUpperCase()} - {workflow.status}
+            </span>
           </div>
           <p className="recommendation">{workflow.recommendation}</p>
 

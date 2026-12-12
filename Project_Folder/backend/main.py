@@ -1,41 +1,36 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api.routes.workflows import router as workflows_router
-from backend.llm.provider import get_llm_health
+from backend.api.routes.scenarios import router as scenarios_router
 
-# Initialize FastAPI application
 app = FastAPI(
     title="AI Agent Coordination & Decision Engine",
     description="Multi-Agent Enterprise Workflow Platform",
-    version="1.0.0"
+    version="1.0.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(workflows_router)
+app.include_router(scenarios_router)
 
-# Health check endpoint
+
 @app.get("/health")
-def health_check():
-    provider, model, ready, message = get_llm_health()
+def health_check() -> dict[str, str]:
     return {
         "status": "healthy",
-        "message": message,
-        "llm_provider": provider,
-        "llm_model": model,
-        "llm_configured": ready,
+        "message": "AI Agent Coordination Engine is running",
     }
 
-# Root endpoint
+
 @app.get("/")
-def home():
-    return {
-        "message": "Welcome to AI Agent Coordination & Decision Engine"
-    }
+def home() -> dict[str, str]:
+    return {"message": "Welcome to AI Agent Coordination & Decision Engine"}

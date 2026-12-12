@@ -1,26 +1,33 @@
 # Backend
 
-The workflow calls Anthropic Claude once by default to generate structured
-planning, analysis, and decision-stage outputs. Ollama is also supported. The
-Research Agent reports evidence limitations; this project does not browse the
-web or access company systems.
+The FastAPI backend runs five Ollama-powered agents. Planning, Research, and
+Analysis independently review the scenario; Decision considers their outputs,
+and Response Generation produces the final user-facing recommendation.
 
-From `Project_Folder`, start the API with:
+## Local setup
 
-```powershell
-.\backend\venv\Scripts\python.exe -m uvicorn backend.main:app --reload
-```
+From `Project_Folder/`, make sure Ollama is running and the configured model is
+available. The default is `qwen2.5:1.5b`; install it with
+`ollama pull qwen2.5:1.5b` if needed.
 
-Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` before starting (run
-`Copy-Item .env.example .env` from `Project_Folder`).
-To use Ollama instead, set `LLM_PROVIDER=ollama` in that file, then install
-Ollama and run `ollama pull qwen2.5:3b`.
-
-Open `http://127.0.0.1:8000/docs` to try the endpoints. The workflow request and
-response contract is documented in [`../docs/workflow-api.md`](../docs/workflow-api.md).
-
-Run the backend unit tests from `Project_Folder`:
+Start the API:
 
 ```powershell
-.\backend\venv\Scripts\python.exe -m unittest discover -s tests -v
+python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+Set `OLLAMA_BASE_URL` to override the default `http://127.0.0.1:11434`, or set
+`OLLAMA_MODEL` to use another locally installed Ollama model.
+
+## Scenario API
+
+- `GET /health` checks that the API is responding.
+- `GET /api/agents` returns the five agent profiles.
+- `POST /api/scenarios/analyze` accepts `{"scenario": "..."}` and returns each
+  agent's output plus the final response.
+
+The workflow roles are Planning, Research, Analysis, Decision, and Response
+Generation. The Research Agent currently identifies facts and information to
+verify from the supplied scenario; it does not access external sources. Ollama
+errors are returned explicitly; the API does not substitute a canned
+recommendation when the model is unavailable.

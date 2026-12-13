@@ -223,7 +223,9 @@ function LandingPage({ onSignIn }) {
 
       <div id="top" className="lg-main">
         <section className="lg-hero">
-          <div className="lg-hero-bg" aria-hidden="true" />
+          <div className="lg-hero-bg" aria-hidden="true">
+            <img className="lg-hero-art" src="/images/hero-network.svg" alt="" />
+          </div>
           <div className="lg-hero-copy">
             <span className="lg-eyebrow">Multi-agent decision intelligence</span>
             <h1>

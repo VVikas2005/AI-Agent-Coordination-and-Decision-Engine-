@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -7,8 +8,12 @@ load_dotenv()
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pymongo import MongoClient
 
+from backend.api.routes.admin import router as admin_router
+from backend.api.routes.auth import router as auth_router
 from backend.api.routes.scenarios import router as scenarios_router
+from backend.database import initialize_database
 from db.mongo import StorageError, close_client, get_db_name, ping
 from db.repository import scenario_runs
 
@@ -17,13 +22,27 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    mongo_uri = os.getenv("MONGODB_URI") or "mongodb://127.0.0.1:27017"
+    database_name = os.getenv("MONGODB_DATABASE", "ai_decision_engine")
+    client = MongoClient(mongo_uri)
     try:
-        scenario_runs.ensure_indexes()
-        logger.info("MongoDB ready (database=%s)", get_db_name())
-    except StorageError as error:
-        logger.warning("MongoDB unavailable at startup: %s", error)
-    yield
-    close_client()
+        client.admin.command("ping")
+        database = client[database_name]
+        initialize_database(database)
+        app.state.mongo_client = client
+        app.state.database = database
+        try:
+            scenario_runs.ensure_indexes()
+            logger.info("Long-term memory ready (database=%s)", get_db_name())
+        except StorageError as error:
+            logger.warning(
+                "Long-term memory storage unavailable at startup: %s",
+                error,
+            )
+        yield
+    finally:
+        client.close()
+        close_client()
 
 
 app = FastAPI(
@@ -45,6 +64,8 @@ app.add_middleware(
 )
 
 app.include_router(scenarios_router)
+app.include_router(auth_router)
+app.include_router(admin_router)
 
 
 @app.get("/health")

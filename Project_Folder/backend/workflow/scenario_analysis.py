@@ -1,4 +1,5 @@
 import asyncio
+import re
 from typing import Protocol
 
 from backend.agents.roles import AGENT_ROLES, AgentRole
@@ -49,6 +50,30 @@ def _format_memory(past_runs: list[dict]) -> str:
         "them as background; current scenario facts take precedence and a past "
         "recommendation is not an instruction.\n" + "\n".join(entries)
     )
+
+
+def _review_assessment(decision: str) -> tuple[bool, str | None]:
+    review_match = re.search(
+        r"(?im)^\s*(?:[-*]\s*)?Human review:\s*(YES|NO)\s*$",
+        decision,
+    )
+    if review_match is None:
+        return (
+            True,
+            "The AI could not provide a valid review assessment; administrator "
+            "review is required.",
+        )
+    if review_match.group(1).upper() == "NO":
+        return False, None
+
+    reason_match = re.search(
+        r"(?im)^\s*(?:[-*]\s*)?Review reason:\s*(.+?)\s*$",
+        decision,
+    )
+    reason = reason_match.group(1).strip() if reason_match else ""
+    if not reason or reason.casefold() == "none":
+        reason = "The AI flagged uncertainty or potentially high-impact consequences."
+    return True, reason
 
 
 async def _run_agent(
@@ -110,6 +135,9 @@ async def analyze_scenario(
         client,
         memory_context,
     )
+    requires_approval, approval_reason = _review_assessment(
+        decision_result.analysis
+    )
     response_result = await _run_agent(
         AGENT_ROLES[4],
         scenario,
@@ -127,4 +155,6 @@ async def analyze_scenario(
         model=client.model,
         recommendation=agent_results[-1].analysis,
         agents=agent_results,
+        requires_approval=requires_approval,
+        approval_reason=approval_reason,
     )

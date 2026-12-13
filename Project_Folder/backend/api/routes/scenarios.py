@@ -1,7 +1,11 @@
 import logging
 import time
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pymongo.database import Database
+from starlette.concurrency import run_in_threadpool
 
 from backend.agents.roles import AGENT_ROLES
 from backend.api.schemas.scenarios import (
@@ -9,7 +13,10 @@ from backend.api.schemas.scenarios import (
     ScenarioAnalysisRequest,
     ScenarioRunDetail,
     ScenarioRunSummary,
+    ScenarioSubmissionResponse,
 )
+from backend.auth import get_current_user
+from backend.database import get_database
 from backend.llm.ollama_client import (
     OllamaClient,
     OllamaHTTPError,
@@ -26,6 +33,22 @@ router = APIRouter(prefix="/api")
 ollama_client = OllamaClient()
 
 
+def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
+    approved = review["status"] == "approved"
+    show_agent_outputs = approved and review.get("review_action") != "manual"
+    return ScenarioSubmissionResponse(
+        id=str(review["_id"]),
+        status=review["status"],
+        scenario=review["scenario"],
+        model=review["model"],
+        recommendation=review["final_recommendation"] if approved else None,
+        agents=review["agents"] if show_agent_outputs else [],
+        approval_reason=review.get("approval_reason"),
+        run_id=review.get("run_id"),
+        memory_used=review.get("memory_used", []),
+    )
+
+
 @router.get("/agents", response_model=list[AgentProfileResponse])
 def list_agents() -> list[AgentProfileResponse]:
     return [
@@ -34,10 +57,15 @@ def list_agents() -> list[AgentProfileResponse]:
     ]
 
 
-@router.post("/scenarios/analyze", response_model=ScenarioRunDetail)
+@router.post(
+    "/scenarios/analyze",
+    response_model=ScenarioSubmissionResponse,
+)
 async def analyze_scenario_route(
     request: ScenarioAnalysisRequest,
-) -> ScenarioRunDetail:
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> ScenarioSubmissionResponse:
     started = time.perf_counter()
     relevant_runs: list[dict] = []
     try:
@@ -75,11 +103,12 @@ async def analyze_scenario_route(
         raise HTTPException(status_code=502, detail=str(error)) from error
 
     duration_ms = round((time.perf_counter() - started) * 1000)
+    memory_used = [run["run_id"] for run in relevant_runs]
     try:
         stored = scenario_runs.save_scenario_run(
             analysis,
             duration_ms=duration_ms,
-            memory_used=[run["run_id"] for run in relevant_runs],
+            memory_used=memory_used,
         )
     except StorageError as error:
         logger.exception("Could not save the scenario run to MongoDB")
@@ -91,7 +120,60 @@ async def analyze_scenario_route(
             ),
         ) from error
 
-    return ScenarioRunDetail(**stored)
+    review_status = (
+        "pending_review" if analysis.requires_approval else "approved"
+    )
+    final_recommendation = (
+        None if analysis.requires_approval else analysis.recommendation
+    )
+    review_document = {
+        "user_id": user["id"],
+        "username": user["username"],
+        "scenario": analysis.scenario,
+        "model": analysis.model,
+        "draft_recommendation": analysis.recommendation,
+        "final_recommendation": final_recommendation,
+        "agents": [agent.model_dump() for agent in analysis.agents],
+        "status": review_status,
+        "approval_reason": analysis.approval_reason,
+        "run_id": stored["run_id"],
+        "memory_used": memory_used,
+        "created_at": datetime.now(timezone.utc),
+    }
+    insert_result = await run_in_threadpool(
+        database["scenario_reviews"].insert_one,
+        review_document,
+    )
+    return ScenarioSubmissionResponse(
+        id=str(insert_result.inserted_id),
+        status=review_status,
+        scenario=analysis.scenario,
+        model=analysis.model,
+        recommendation=final_recommendation,
+        agents=[] if analysis.requires_approval else analysis.agents,
+        approval_reason=analysis.approval_reason,
+        run_id=stored["run_id"],
+        memory_used=memory_used,
+    )
+
+
+@router.get(
+    "/scenarios/{scenario_id}",
+    response_model=ScenarioSubmissionResponse,
+)
+def get_scenario_result(
+    scenario_id: str,
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> ScenarioSubmissionResponse:
+    if not ObjectId.is_valid(scenario_id):
+        raise HTTPException(status_code=404, detail="Scenario not found.")
+    review = database["scenario_reviews"].find_one(
+        {"_id": ObjectId(scenario_id), "user_id": user["id"]}
+    )
+    if review is None:
+        raise HTTPException(status_code=404, detail="Scenario not found.")
+    return _scenario_response(review)
 
 
 @router.get("/runs", response_model=list[ScenarioRunSummary])

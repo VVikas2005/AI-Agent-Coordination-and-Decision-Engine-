@@ -1,26 +1,98 @@
 import { useEffect, useState } from "react";
 import "./App.css";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-
-async function readJson(response) {
-  const payload = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload.detail === "string"
-        ? payload.detail
-        : `Request failed with status ${response.status}.`;
-    throw new Error(message);
-  }
-  return payload;
-}
+import AdminDashboard from "./AdminDashboard";
+import AuthPanel from "./AuthPanel";
+import { apiRequest } from "./api";
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
 function App() {
+  const [token, setToken] = useState("");
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(() =>
+    Boolean(window.sessionStorage.getItem("accessToken")),
+  );
+  const [authMessage, setAuthMessage] = useState("");
+
+  useEffect(() => {
+    const savedToken = window.sessionStorage.getItem("accessToken");
+    if (!savedToken) return undefined;
+    let isCurrent = true;
+
+    apiRequest("/api/auth/me", savedToken)
+      .then((user) => {
+        if (isCurrent) {
+          setToken(savedToken);
+          setCurrentUser(user);
+        }
+      })
+      .catch((authError) => {
+        window.sessionStorage.removeItem("accessToken");
+        if (isCurrent) setAuthMessage(errorMessage(authError));
+      })
+      .finally(() => {
+        if (isCurrent) setAuthChecking(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+
+  function handleAuthenticated(session) {
+    window.sessionStorage.setItem("accessToken", session.access_token);
+    setToken(session.access_token);
+    setCurrentUser(session.user);
+    setAuthMessage("");
+  }
+
+  async function handleLogout() {
+    try {
+      await apiRequest("/api/auth/logout", token, { method: "POST" });
+    } catch (logoutError) {
+      setAuthMessage(errorMessage(logoutError));
+    } finally {
+      window.sessionStorage.removeItem("accessToken");
+      setToken("");
+      setCurrentUser(null);
+    }
+  }
+
+  if (authChecking) {
+    return (
+      <main className="auth-page">
+        <p className="queue-empty">Checking your session...</p>
+      </main>
+    );
+  }
+  if (!token || !currentUser) {
+    return (
+      <AuthPanel
+        onAuthenticated={handleAuthenticated}
+        initialMessage={authMessage}
+      />
+    );
+  }
+  if (currentUser.role === "admin") {
+    return (
+      <AdminDashboard
+        token={token}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+      />
+    );
+  }
+  return (
+    <UserWorkspace
+      token={token}
+      currentUser={currentUser}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+function UserWorkspace({ token, currentUser, onLogout }) {
   const [scenario, setScenario] = useState("");
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
@@ -29,19 +101,17 @@ function App() {
   const [error, setError] = useState("");
   const [backendStatus, setBackendStatus] = useState("checking");
   const [backendMessage, setBackendMessage] = useState("");
+  const pendingScenarioId =
+    result?.status === "pending_review" ? result.id : null;
 
   useEffect(() => {
     let isCurrent = true;
 
     async function loadWorkspace() {
       try {
-        const [healthResponse, agentsResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/health`),
-          fetch(`${API_BASE_URL}/api/agents`),
-        ]);
         const [health, availableAgents] = await Promise.all([
-          readJson(healthResponse),
-          readJson(agentsResponse),
+          apiRequest("/health", null),
+          apiRequest("/api/agents", token),
         ]);
 
         if (isCurrent) {
@@ -61,7 +131,31 @@ function App() {
     return () => {
       isCurrent = false;
     };
-  }, []);
+  }, [token]);
+
+  useEffect(() => {
+    if (!pendingScenarioId) return undefined;
+    let isCurrent = true;
+
+    async function refreshPendingResult() {
+      try {
+        const latest = await apiRequest(
+          `/api/scenarios/${pendingScenarioId}`,
+          token,
+        );
+        if (isCurrent) setResult(latest);
+      } catch (pollError) {
+        if (isCurrent) setError(errorMessage(pollError));
+      }
+    }
+
+    void refreshPendingResult();
+    const timer = window.setInterval(refreshPendingResult, 5000);
+    return () => {
+      isCurrent = false;
+      window.clearInterval(timer);
+    };
+  }, [pendingScenarioId, token]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -74,12 +168,12 @@ function App() {
     setIsAnalyzing(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/scenarios/analyze`, {
+      const response = await apiRequest("/api/scenarios/analyze", token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scenario: submittedScenario }),
       });
-      setResult(await readJson(response));
+      setResult(response);
     } catch (analysisError) {
       setError(errorMessage(analysisError));
     } finally {
@@ -99,16 +193,22 @@ function App() {
             <span>AI coordination platform</span>
           </span>
         </a>
-        <div
-          className={`connection-status connection-status--${backendStatus}`}
-          role="status"
-        >
-          <span className="status-dot" aria-hidden="true" />
-          {backendStatus === "checking"
-            ? "Connecting"
-            : backendStatus === "online"
-              ? "Backend connected"
-              : "Backend unavailable"}
+        <div className="topbar-actions">
+          <div
+            className={`connection-status connection-status--${backendStatus}`}
+            role="status"
+          >
+            <span className="status-dot" aria-hidden="true" />
+            {backendStatus === "checking"
+              ? "Connecting"
+              : backendStatus === "online"
+                ? "Backend connected"
+                : "Backend unavailable"}
+          </div>
+          <span className="signed-in-user">{currentUser.username}</span>
+          <button className="logout-button" type="button" onClick={onLogout}>
+            Sign out
+          </button>
         </div>
       </header>
 
@@ -237,50 +337,73 @@ function App() {
                   )}
                 </div>
               </div>
+            ) : result?.status === "pending_review" ? (
+              <div className="pending-state" role="status">
+                <span className="pending-icon" aria-hidden="true">!</span>
+                <h3>Waiting for administrator review</h3>
+                <p>
+                  {result.approval_reason ||
+                    "This decision needs an additional review."}
+                </p>
+                <p className="pending-note">
+                  The recommendation will appear here after an admin approves
+                  the AI draft or publishes a manual recommendation.
+                </p>
+              </div>
             ) : result ? (
               <div className="analysis-result">
                 <article className="recommendation-card">
-                  <span className="result-label">FINAL AGENT RESPONSE</span>
+                  <span className="result-label">FINAL RECOMMENDATION</span>
                   <p>{result.recommendation}</p>
                 </article>
-                <button
-                  className="agent-output-toggle"
-                  type="button"
-                  aria-expanded={showAllAgents}
-                  aria-controls="agent-output-details"
-                  onClick={() => setShowAllAgents((isVisible) => !isVisible)}
-                >
-                  <span>
-                    {showAllAgents
-                      ? "Hide all agent outputs"
-                      : "Show outputs from all 5 agents"}
-                  </span>
-                  <span aria-hidden="true">{showAllAgents ? "-" : "+"}</span>
-                </button>
-                <div
-                  className="agent-output-details"
-                  id="agent-output-details"
-                  hidden={!showAllAgents}
-                >
-                  <div className="agent-results-heading">
-                    <h3>All agent outputs</h3>
-                    <span>{result.agents.length} agents</span>
-                  </div>
-                  <div className="agent-results">
-                    {result.agents.map((agent, index) => (
-                      <article className="agent-result" key={agent.id}>
-                        <div className="agent-result-title">
-                          <span className="agent-number">0{index + 1}</span>
-                          <div>
-                            <h4>{agent.name}</h4>
-                            <p>{agent.focus}</p>
-                          </div>
-                        </div>
-                        <p className="agent-analysis">{agent.analysis}</p>
-                      </article>
-                    ))}
-                  </div>
-                </div>
+                {result.agents.length > 0 && (
+                  <>
+                    <button
+                      className="agent-output-toggle"
+                      type="button"
+                      aria-expanded={showAllAgents}
+                      aria-controls="agent-output-details"
+                      onClick={() =>
+                        setShowAllAgents((isVisible) => !isVisible)
+                      }
+                    >
+                      <span>
+                        {showAllAgents
+                          ? "Hide all agent outputs"
+                          : "Show outputs from all 5 agents"}
+                      </span>
+                      <span aria-hidden="true">
+                        {showAllAgents ? "-" : "+"}
+                      </span>
+                    </button>
+                    <div
+                      className="agent-output-details"
+                      id="agent-output-details"
+                      hidden={!showAllAgents}
+                    >
+                      <div className="agent-results-heading">
+                        <h3>All agent outputs</h3>
+                        <span>{result.agents.length} agents</span>
+                      </div>
+                      <div className="agent-results">
+                        {result.agents.map((agent, index) => (
+                          <article className="agent-result" key={agent.id}>
+                            <div className="agent-result-title">
+                              <span className="agent-number">
+                                0{index + 1}
+                              </span>
+                              <div>
+                                <h4>{agent.name}</h4>
+                                <p>{agent.focus}</p>
+                              </div>
+                            </div>
+                            <p className="agent-analysis">{agent.analysis}</p>
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             ) : (
               <div className="empty-state">

@@ -6,16 +6,23 @@ their findings, and the Response Generation Agent returns the final brief.
 
 ## Run locally
 
-Prerequisites: Python 3.10 or later, Node.js, Ollama, and the configured model.
-The default model is `qwen2.5:1.5b`; install it with `ollama pull qwen2.5:1.5b`
-if it is not already available.
+Prerequisites: Python 3.10 or later, Node.js, MongoDB, and Ollama. The default
+model is `qwen2.5:1.5b`; install it with `ollama pull qwen2.5:1.5b` if it is not
+already available.
 
-From `Project_Folder/`, run the backend:
+From `Project_Folder/`, start MongoDB and configure the backend environment:
 
 ```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+python -m pip install -r backend/requirements.txt
 python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
+Edit `.env` to set the MongoDB connection, admin password, and Ollama settings.
+
+The first startup creates the default admin if it does not exist. Change the
+default password before using this beyond local development. User passwords
+are stored as salted PBKDF2 hashes. New users sign up, then sign in.
 In another terminal:
 
 ```powershell
@@ -27,8 +34,13 @@ npm run dev -- --host 127.0.0.1
 Open `http://localhost:5173/`. The backend API documentation is available at
 `http://localhost:8000/docs`.
 
-Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in the backend process environment
-to use a different local Ollama endpoint or model.
+The signed-in user page runs the approval-aware scenario analysis.
+
+Users receive recommendations immediately when the Decision Agent does not
+request review. Low confidence, missing critical facts, or potentially
+high-impact/irreversible decisions are saved for administrator review. The
+admin can approve the AI draft or publish a manual recommendation; users see
+the result only after it is published.
 
 ## Analyst roles
 

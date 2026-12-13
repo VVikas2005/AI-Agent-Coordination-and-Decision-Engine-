@@ -1,12 +1,39 @@
+import os
+from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pymongo import MongoClient
 
+from backend.api.routes.admin import router as admin_router
+from backend.api.routes.auth import router as auth_router
 from backend.api.routes.scenarios import router as scenarios_router
+from backend.database import initialize_database
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_dotenv()
+    mongo_uri = os.getenv("MONGODB_URI") or "mongodb://127.0.0.1:27017"
+    database_name = os.getenv("MONGODB_DATABASE", "ai_decision_engine")
+    client = MongoClient(mongo_uri)
+    try:
+        client.admin.command("ping")
+        database = client[database_name]
+        initialize_database(database)
+        app.state.mongo_client = client
+        app.state.database = database
+        yield
+    finally:
+        client.close()
+
 
 app = FastAPI(
     title="AI Agent Coordination & Decision Engine",
     description="Multi-Agent Enterprise Workflow Platform",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -21,6 +48,8 @@ app.add_middleware(
 )
 
 app.include_router(scenarios_router)
+app.include_router(auth_router)
+app.include_router(admin_router)
 
 
 @app.get("/health")

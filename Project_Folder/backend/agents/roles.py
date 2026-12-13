@@ -89,11 +89,17 @@ AGENT_ROLES: tuple[AgentRole, ...] = (
             "needed cost and availability are known. Avoid vague actions such "
             "as 'monitor'; name exactly what to check and why. Never invent "
             "numbers, dates, durations, prices, or thresholds not present in "
-            "the scenario. "
-            "Output exactly four lines: "
+            "the scenario. Set Human review to YES when critical facts are "
+            "missing or uncertainty prevents a confident recommendation, or "
+            "when the decision has potentially serious financial, safety, "
+            "legal, or irreversible consequences. Otherwise set it to NO. "
+            "Give a brief Review reason, or write 'None' when review is not "
+            "required. "
+            "Output exactly six lines: "
             "Decision (one actionable sentence), Reason (one sentence), "
             "Trigger (one verifiable condition that would change the decision), "
-            "Next step (an action conditional on that trigger)."
+            "Next step (an action conditional on that trigger), "
+            "Human review (YES or NO), Review reason (one sentence or None)."
         ),
     ),
     AgentRole(
@@ -111,7 +117,8 @@ AGENT_ROLES: tuple[AgentRole, ...] = (
             "(state its immediate action in plain language), Reassess if "
             "(preserve its trigger). Keep the answer under 60 words and ensure "
             "the sections do not contradict one another. Do not add any numbers "
-            "or facts that were not in the scenario."
+            "or facts that were not in the scenario. This output is a draft "
+            "for administrator review when the Decision Agent requests it."
         ),
     ),
 )

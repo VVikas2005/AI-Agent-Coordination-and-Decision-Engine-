@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./App.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
+import LandingPage from "./LandingPage";
 import { apiRequest } from "./api";
 
 function errorMessage(error) {
@@ -31,6 +32,7 @@ function App() {
     Boolean(window.sessionStorage.getItem("accessToken")),
   );
   const [authMessage, setAuthMessage] = useState("");
+  const [showAuth, setShowAuth] = useState(false);
 
   useEffect(() => {
     const savedToken = window.sessionStorage.getItem("accessToken");
@@ -73,6 +75,7 @@ function App() {
       window.sessionStorage.removeItem("accessToken");
       setToken("");
       setCurrentUser(null);
+      setShowAuth(false);
     }
   }
 
@@ -84,10 +87,14 @@ function App() {
     );
   }
   if (!token || !currentUser) {
+    if (!showAuth) {
+      return <LandingPage onSignIn={() => setShowAuth(true)} />;
+    }
     return (
       <AuthPanel
         onAuthenticated={handleAuthenticated}
         initialMessage={authMessage}
+        onBack={() => setShowAuth(false)}
       />
     );
   }

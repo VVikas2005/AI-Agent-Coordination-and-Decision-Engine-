@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { apiRequest } from "./api";
 
-function AuthPanel({ onAuthenticated, initialMessage = "" }) {
+function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
   const [accountType, setAccountType] = useState("user");
   const [mode, setMode] = useState("login");
   const [username, setUsername] = useState("");
@@ -54,6 +54,11 @@ function AuthPanel({ onAuthenticated, initialMessage = "" }) {
   return (
     <main className="auth-page">
       <section className="auth-card">
+        {onBack && (
+          <button type="button" className="auth-back" onClick={onBack}>
+            <span aria-hidden="true">←</span> Back to overview
+          </button>
+        )}
         <a className="brand auth-brand" href="#" aria-label="Decision Engine home">
           <span className="brand-mark" aria-hidden="true">
             D

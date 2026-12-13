@@ -715,6 +715,24 @@
   place-items: center;
 }
 
+.auth-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+  color: #3d8565;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.auth-back:hover {
+  text-decoration: underline;
+}
+
 .auth-card {
   width: min(440px, 100%);
   padding: 34px;

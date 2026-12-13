@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -27,4 +29,25 @@ class ScenarioAnalysisResponse(BaseModel):
     scenario: str
     model: str
     recommendation: str
+    agents: list[AgentAnalysisResponse]
+
+
+class ScenarioRunSummary(BaseModel):
+    run_id: str
+    scenario: str
+    model: str
+    recommendation: str
+    agent_count: int
+    created_at: datetime
+    duration_ms: int | None = None
+    memory_used: list[str] = Field(default_factory=list)
+
+    @field_validator("created_at")
+    @classmethod
+    def created_at_is_utc(cls, value: datetime) -> datetime:
+        """MongoDB returns naive datetimes that are stored in UTC."""
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+class ScenarioRunDetail(ScenarioRunSummary):
     agents: list[AgentAnalysisResponse]

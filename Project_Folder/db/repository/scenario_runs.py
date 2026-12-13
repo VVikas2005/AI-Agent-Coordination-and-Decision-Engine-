@@ -1,0 +1,196 @@
+"""Scenario-run repository (MongoDB ``scenario_runs`` collection).
+
+Each completed analysis is stored as one document:
+
+``run_id, scenario, model, recommendation, agents, agent_count, duration_ms,
+status, created_at``
+
+``agents`` is the ordered list of the five agent outputs.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Any, Optional
+from uuid import uuid4
+
+from pymongo import ASCENDING, DESCENDING
+from pymongo.errors import PyMongoError
+
+from db.mongo import StorageError, get_collection
+
+COLLECTION = "scenario_runs"
+NO_ID = {"_id": 0}
+SUMMARY_PROJECTION = {"_id": 0, "agents": 0}
+MEMORY_PROJECTION = {
+    "_id": 0,
+    "run_id": 1,
+    "scenario": 1,
+    "recommendation": 1,
+    "created_at": 1,
+}
+
+_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "with", "that", "this", "from", "have", "has",
+        "are", "was", "were", "will", "would", "can", "could", "should", "may",
+        "might", "must", "not", "but", "our", "you", "your", "they", "their",
+        "its", "is", "be", "been", "being", "do", "does", "did", "of", "to",
+        "in", "on", "at", "by", "or", "as", "if", "then", "than", "so", "such",
+        "about", "into", "over", "under", "after", "before", "between",
+        "during", "within", "without", "more", "most", "less", "least", "very",
+        "also", "only", "just", "any", "all", "some", "each", "other",
+        "another", "same", "new", "current", "key", "main", "decide",
+        "decision", "scenario", "business", "company", "need", "needs",
+        "required", "require", "requirements", "next", "month", "months",
+        "week", "weeks", "day", "days", "year", "years", "percent", "lakh",
+        "crore", "million", "use", "using", "get", "got", "make", "made",
+    }
+)
+
+
+def _keywords(text: str) -> set[str]:
+    """Lower-case words used for simple keyword overlap matching."""
+    return {
+        word
+        for word in re.findall(r"[a-z0-9]{3,}", (text or "").lower())
+        if word not in _STOPWORDS
+    }
+
+
+
+def ensure_indexes() -> None:
+    """Create the collection indexes if they do not exist (idempotent)."""
+    try:
+        collection = get_collection(COLLECTION)
+        collection.create_index([("run_id", ASCENDING)], unique=True)
+        collection.create_index([("created_at", DESCENDING)])
+    except PyMongoError as error:
+        raise StorageError(
+            f"Could not initialise the '{COLLECTION}' collection: {error}"
+        ) from error
+
+
+def _new_run_id() -> str:
+    return f"RUN-{uuid4().hex[:12].upper()}"
+
+
+def save_scenario_run(
+    analysis: Any,
+    *,
+    duration_ms: Optional[int] = None,
+    memory_used: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Persist one completed analysis and return the stored document.
+
+    ``analysis`` may be a Pydantic model or a plain mapping with the fields
+    ``scenario``, ``model``, ``recommendation`` and ``agents``.
+    """
+    payload = (
+        analysis.model_dump()
+        if hasattr(analysis, "model_dump")
+        else dict(analysis)
+    )
+    agents = [dict(agent) for agent in payload.get("agents", [])]
+    document: dict[str, Any] = {
+        "run_id": _new_run_id(),
+        "scenario": payload["scenario"],
+        "model": payload["model"],
+        "recommendation": payload["recommendation"],
+        "agents": agents,
+        "agent_count": len(agents),
+        "memory_used": list(memory_used or []),
+        "status": "completed",
+        "created_at": datetime.now(timezone.utc),
+    }
+    if duration_ms is not None:
+        document["duration_ms"] = int(duration_ms)
+
+    try:
+        get_collection(COLLECTION).insert_one(dict(document))
+    except PyMongoError as error:
+        raise StorageError(f"Could not save the scenario run: {error}") from error
+
+    return document
+
+
+def list_scenario_runs(
+    limit: int = 20,
+    skip: int = 0,
+    query: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Return recent run summaries, newest first (agent outputs omitted).
+
+    ``query`` filters scenarios and recommendations by case-insensitive text.
+    """
+    filters: dict[str, Any] = {}
+    if query and query.strip():
+        pattern = re.escape(query.strip())
+        filters = {
+            "$or": [
+                {"scenario": {"$regex": pattern, "$options": "i"}},
+                {"recommendation": {"$regex": pattern, "$options": "i"}},
+            ]
+        }
+    try:
+        cursor = (
+            get_collection(COLLECTION)
+            .find(filters, SUMMARY_PROJECTION)
+            .sort("created_at", DESCENDING)
+            .skip(max(skip, 0))
+            .limit(max(min(limit, 100), 1))
+        )
+        return list(cursor)
+    except PyMongoError as error:
+        raise StorageError(f"Could not list scenario runs: {error}") from error
+
+
+def find_relevant_runs(
+    scenario: str,
+    limit: int = 3,
+    candidates: int = 100,
+    min_score: int = 2,
+) -> list[dict[str, Any]]:
+    """Find past runs with keyword overlap against ``scenario``.
+
+    This is deliberately simple long-term memory: recent runs are scored by
+    shared meaningful words, and only runs meeting ``min_score`` are returned.
+    Results keep the input order for equal scores (newest first).
+    """
+    try:
+        cursor = (
+            get_collection(COLLECTION)
+            .find({}, MEMORY_PROJECTION)
+            .sort("created_at", DESCENDING)
+            .limit(max(candidates, 1))
+        )
+        documents = list(cursor)
+    except PyMongoError as error:
+        raise StorageError(f"Could not search past runs: {error}") from error
+
+    current_words = _keywords(scenario)
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for document in documents:
+        overlap = current_words & _keywords(document.get("scenario", ""))
+        if len(overlap) >= min_score:
+            scored.append((len(overlap), document))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [document for _, document in scored[: max(limit, 0)]]
+
+
+
+def get_scenario_run(run_id: str) -> Optional[dict[str, Any]]:
+    """Return one stored run including every agent output, or ``None``."""
+    try:
+        return get_collection(COLLECTION).find_one({"run_id": run_id}, NO_ID)
+    except PyMongoError as error:
+        raise StorageError(f"Could not load scenario run: {error}") from error
+
+
+def count_scenario_runs() -> int:
+    """Total number of stored scenario runs."""
+    try:
+        return get_collection(COLLECTION).count_documents({})
+    except PyMongoError as error:
+        raise StorageError(f"Could not count scenario runs: {error}") from error

@@ -63,6 +63,39 @@ def test_scenario_coordinates_independent_reviews_before_decision() -> None:
         assert "Prior agent outputs:" not in agent_prompt
 
 
+def test_relevant_past_runs_are_injected_into_reasoning_agents_only() -> None:
+    client = FakeChatClient()
+    scenario = "Another vendor is delaying a critical component."
+    past_runs = [
+        {
+            "run_id": "RUN-TESTMEMORY1",
+            "scenario": "A supplier delayed a critical component.",
+            "recommendation": "Pre-buy additional stock.",
+            "created_at": None,
+        }
+    ]
+
+    asyncio.run(analyze_scenario(scenario, client, past_runs=past_runs))
+
+    assert len(client.calls) == 5
+    response_system, response_prompt, _ = client.calls[-1]
+    assert response_system.startswith("You are the Response Generation Agent")
+    assert "RUN-TESTMEMORY1" not in response_prompt
+    for _, user_prompt, _ in client.calls[:-1]:
+        assert "RUN-TESTMEMORY1" in user_prompt
+
+
+def test_scenario_without_past_runs_has_no_memory_block() -> None:
+    client = FakeChatClient()
+
+    asyncio.run(analyze_scenario("Evaluate this decision.", client))
+
+    assert all(
+        "Relevant past decisions" not in user_prompt
+        for _, user_prompt, _ in client.calls
+    )
+
+
 def test_scenario_request_rejects_whitespace_only_input() -> None:
     with pytest.raises(ValidationError):
         ScenarioAnalysisRequest(scenario="   ")

@@ -518,6 +518,16 @@
   white-space: pre-wrap;
 }
 
+.recommendation-card .run-reference {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #cfe2d5;
+  color: #7b8f84;
+  font-family: "IBM Plex Mono", "Consolas", monospace;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
 .agent-output-toggle {
   width: 100%;
   margin-top: 12px;
@@ -615,6 +625,183 @@
   font-size: 11px;
 }
 
+.memory-reference {
+  margin-top: 6px;
+  color: #7b8f84;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.history-section {
+  margin-top: 42px;
+  padding: 20px;
+  border: 1px solid #e0e7e2;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.history-header {
+  margin-bottom: 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.history-header h2 {
+  margin: 10px 0 0;
+  color: #182c26;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+
+.history-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-search input {
+  min-width: 220px;
+  padding: 9px 12px;
+  border: 1px solid #dfe9e2;
+  border-radius: 8px;
+  color: #31463b;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+}
+
+.history-search input:focus {
+  outline: 2px solid #a9cdb8;
+  outline-offset: 1px;
+}
+
+.history-search button {
+  padding: 9px 13px;
+  border: 1px solid #cfe0d5;
+  border-radius: 8px;
+  color: #39725d;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.history-search button:hover:not(:disabled) {
+  background: #f4f9f5;
+}
+
+.history-search button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.history-search .history-refresh {
+  color: #6f8078;
+  border-color: #e0e7e2;
+}
+
+.history-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.history-item {
+  display: block;
+  width: 100%;
+  padding: 14px 15px;
+  border: 1px solid #e4ebe6;
+  border-radius: 10px;
+  color: inherit;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.history-item:hover {
+  border-color: #a9c6b3;
+  box-shadow: 0 6px 18px rgba(31, 61, 47, 0.06);
+  transform: translateY(-1px);
+}
+
+.history-item--active {
+  border-color: #6fa387;
+  background: #f6faf7;
+  box-shadow: inset 0 0 0 1px #6fa387;
+}
+
+.history-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.history-run-id {
+  color: #39725d;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.history-item time {
+  color: #8b9690;
+  font-size: 10px;
+}
+
+.history-scenario {
+  display: block;
+  margin: 9px 0 5px;
+  color: #263c32;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.history-recommendation {
+  display: block;
+  color: #6c7c74;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.history-meta {
+  margin-top: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.history-meta span {
+  padding: 2px 7px;
+  border: 1px solid #e3ebe6;
+  border-radius: 999px;
+  color: #7b8b83;
+  background: #f9fbfa;
+  font-family: var(--mono);
+  font-size: 9px;
+}
+
+.history-message {
+  margin: 0;
+  color: #7d8b83;
+  font-size: 11px;
+}
+
+.history-message--error {
+  color: #b4553f;
+}
+
 .agent-roster {
   margin-top: 44px;
 }
@@ -698,6 +885,10 @@
   .roster-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .history-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 620px) {
@@ -744,6 +935,24 @@
   .roster-header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .history-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .history-search {
+    width: 100%;
+  }
+
+  .history-search input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .history-section {
+    padding: 17px;
   }
 
   .footer {

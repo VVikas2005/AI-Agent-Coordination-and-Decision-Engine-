@@ -20,6 +20,22 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+function formatTimestamp(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+}
+
+function shorten(text, limit = 150) {
+  const value = String(text || "").replace(/\s+/g, " ").trim();
+  return value.length <= limit ? value : `${value.slice(0, limit - 1).trim()}…`;
+}
+
 function App() {
   const [scenario, setScenario] = useState("");
   const [agents, setAgents] = useState([]);
@@ -29,6 +45,48 @@ function App() {
   const [error, setError] = useState("");
   const [backendStatus, setBackendStatus] = useState("checking");
   const [backendMessage, setBackendMessage] = useState("");
+  const [history, setHistory] = useState([]);
+  const [historyStatus, setHistoryStatus] = useState("loading");
+  const [historyError, setHistoryError] = useState("");
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [selectedRunId, setSelectedRunId] = useState(null);
+
+  async function loadHistory(query = "") {
+    setHistoryStatus("loading");
+    setHistoryError("");
+    try {
+      const params = new URLSearchParams({ limit: "20" });
+      if (query.trim()) {
+        params.set("q", query.trim());
+      }
+      const response = await fetch(`${API_BASE_URL}/api/runs?${params}`);
+      const runs = await readJson(response);
+      setHistory(runs);
+      setHistoryStatus("ready");
+    } catch (loadError) {
+      setHistoryStatus("error");
+      setHistoryError(errorMessage(loadError));
+    }
+  }
+
+  async function openHistoryRun(runId) {
+    setHistoryError("");
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/runs/${runId}`);
+      const run = await readJson(response);
+      setResult(run);
+      setSelectedRunId(runId);
+      setShowAllAgents(true);
+      setError("");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (loadError) {
+      setHistoryError(errorMessage(loadError));
+    }
+  }
+
+  useEffect(() => {
+    loadHistory("");
+  }, []);
 
   useEffect(() => {
     let isCurrent = true;
@@ -71,6 +129,7 @@ function App() {
     setError("");
     setResult(null);
     setShowAllAgents(false);
+    setSelectedRunId(null);
     setIsAnalyzing(true);
 
     try {
@@ -79,7 +138,10 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scenario: submittedScenario }),
       });
-      setResult(await readJson(response));
+      const payload = await readJson(response);
+      setResult(payload);
+      setSelectedRunId(payload.run_id);
+      await loadHistory(historyQuery);
     } catch (analysisError) {
       setError(errorMessage(analysisError));
     } finally {
@@ -160,6 +222,7 @@ function App() {
                 onChange={(event) => {
                   setScenario(event.target.value);
                   setResult(null);
+                  setSelectedRunId(null);
                   setError("");
                 }}
                 disabled={isAnalyzing}
@@ -242,6 +305,18 @@ function App() {
                 <article className="recommendation-card">
                   <span className="result-label">FINAL AGENT RESPONSE</span>
                   <p>{result.recommendation}</p>
+                  {result.run_id && (
+                    <p className="run-reference">
+                      Saved to MongoDB &middot; {result.run_id}
+                    </p>
+                  )}
+                  {result.memory_used?.length > 0 && (
+                    <p className="memory-reference">
+                      Memory: used {result.memory_used.length} previous run
+                      {result.memory_used.length === 1 ? "" : "s"} &middot;{" "}
+                      {result.memory_used.join(", ")}
+                    </p>
+                  )}
                 </article>
                 <button
                   className="agent-output-toggle"
@@ -309,6 +384,88 @@ function App() {
             )}
           </section>
         </div>
+
+        <section className="history-section" aria-labelledby="history-heading">
+          <div className="history-header">
+            <div>
+              <span className="step-label">03 / MEMORY &amp; HISTORY</span>
+              <h2 id="history-heading">Previous analyses</h2>
+            </div>
+            <form
+              className="history-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                loadHistory(historyQuery);
+              }}
+            >
+              <input
+                type="search"
+                value={historyQuery}
+                onChange={(event) => setHistoryQuery(event.target.value)}
+                placeholder="Search scenarios or recommendations"
+                aria-label="Search previous analyses"
+              />
+              <button type="submit" disabled={historyStatus === "loading"}>
+                Search
+              </button>
+              <button
+                type="button"
+                className="history-refresh"
+                onClick={() => loadHistory(historyQuery)}
+                disabled={historyStatus === "loading"}
+              >
+                Refresh
+              </button>
+            </form>
+          </div>
+
+          {historyStatus === "loading" ? (
+            <p className="history-message">Loading previous analyses…</p>
+          ) : historyStatus === "error" ? (
+            <p className="history-message history-message--error">{historyError}</p>
+          ) : history.length === 0 ? (
+            <p className="history-message">
+              No analyses yet. Run a scenario to create the first one.
+            </p>
+          ) : (
+            <div className="history-list">
+              {history.map((run) => (
+                <button
+                  type="button"
+                  key={run.run_id}
+                  className={`history-item${
+                    selectedRunId === run.run_id ? " history-item--active" : ""
+                  }`}
+                  onClick={() => openHistoryRun(run.run_id)}
+                >
+                  <span className="history-item-top">
+                    <span className="history-run-id">{run.run_id}</span>
+                    <time dateTime={run.created_at}>
+                      {formatTimestamp(run.created_at)}
+                    </time>
+                  </span>
+                  <span className="history-scenario">
+                    {shorten(run.scenario, 160)}
+                  </span>
+                  <span className="history-recommendation">
+                    {shorten(run.recommendation, 140)}
+                  </span>
+                  <span className="history-meta">
+                    <span>{run.agent_count} agents</span>
+                    <span>{run.model}</span>
+                    {run.duration_ms ? (
+                      <span>{(run.duration_ms / 1000).toFixed(1)}s</span>
+                    ) : null}
+                    {run.memory_used?.length ? (
+                      <span>{run.memory_used.length} memory link
+                        {run.memory_used.length === 1 ? "" : "s"}</span>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
 
         <section className="agent-roster" aria-labelledby="agents-heading">
           <div className="roster-header">

@@ -9,6 +9,19 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+function readStoredToken() {
+  return (
+    window.localStorage.getItem("accessToken") ||
+    window.sessionStorage.getItem("accessToken") ||
+    ""
+  );
+}
+
+function clearStoredToken() {
+  window.localStorage.removeItem("accessToken");
+  window.sessionStorage.removeItem("accessToken");
+}
+
 function formatTimestamp(value) {
   if (!value) return "";
   const date = new Date(value);
@@ -29,13 +42,13 @@ function App() {
   const [token, setToken] = useState("");
   const [currentUser, setCurrentUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(() =>
-    Boolean(window.sessionStorage.getItem("accessToken")),
+    Boolean(readStoredToken()),
   );
   const [authMessage, setAuthMessage] = useState("");
   const [showAuth, setShowAuth] = useState(false);
 
   useEffect(() => {
-    const savedToken = window.sessionStorage.getItem("accessToken");
+    const savedToken = readStoredToken();
     if (!savedToken) return undefined;
     let isCurrent = true;
 
@@ -47,7 +60,7 @@ function App() {
         }
       })
       .catch((authError) => {
-        window.sessionStorage.removeItem("accessToken");
+        clearStoredToken();
         if (isCurrent) setAuthMessage(errorMessage(authError));
       })
       .finally(() => {
@@ -59,8 +72,10 @@ function App() {
     };
   }, []);
 
-  function handleAuthenticated(session) {
-    window.sessionStorage.setItem("accessToken", session.access_token);
+  function handleAuthenticated(session, remember = true) {
+    clearStoredToken();
+    const storage = remember ? window.localStorage : window.sessionStorage;
+    storage.setItem("accessToken", session.access_token);
     setToken(session.access_token);
     setCurrentUser(session.user);
     setAuthMessage("");
@@ -72,7 +87,7 @@ function App() {
     } catch (logoutError) {
       setAuthMessage(errorMessage(logoutError));
     } finally {
-      window.sessionStorage.removeItem("accessToken");
+      clearStoredToken();
       setToken("");
       setCurrentUser(null);
       setShowAuth(false);
@@ -81,8 +96,8 @@ function App() {
 
   if (authChecking) {
     return (
-      <main className="auth-page">
-        <p className="queue-empty">Checking your session...</p>
+      <main className="auth-loading">
+        <p>Checking your session…</p>
       </main>
     );
   }

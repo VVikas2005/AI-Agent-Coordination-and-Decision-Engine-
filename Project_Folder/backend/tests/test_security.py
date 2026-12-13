@@ -43,6 +43,32 @@ def test_review_assessment_returns_model_reason_for_yes() -> None:
     assert reason == "Critical costs are unknown."
 
 
+def test_review_assessment_reads_markdown_and_placeholder_drift() -> None:
+    required, reason = _review_assessment(
+        "**Human review (YES or NO):** YES\n"
+        "**Review reason (one sentence or None):** Costs are unconfirmed."
+    )
+
+    assert required
+    assert reason == "Costs are unconfirmed."
+
+
+def test_review_assessment_reads_bold_line_without_reason() -> None:
+    required, reason = _review_assessment("**Human review:** YES.")
+
+    assert required
+    assert reason == (
+        "The AI flagged uncertainty or potentially high-impact consequences."
+    )
+
+
+def test_review_assessment_reads_dash_separator_and_lowercase() -> None:
+    required, reason = _review_assessment("Human review - no")
+
+    assert not required
+    assert reason is None
+
+
 def test_manual_recommendation_hides_agent_outputs_from_user() -> None:
     response = _scenario_response(
         {

@@ -52,27 +52,60 @@ def _format_memory(past_runs: list[dict]) -> str:
     )
 
 
+# Small models copy prompt hints and add markdown, e.g.
+# "**Human review (YES or NO):** YES". These patterns accept that drift
+# while still requiring an explicit YES/NO answer on its own line.
+_MARKUP = r"[ \t>*_`#~-]*"
+_HINT = r"(?:yes\s*(?:or|/)\s*no|one\s+sentence[^)\]\n]*|none)"
+_SEPARATOR = r"(?:[:\-\u2013\u2014]|is)?"
+
+_REVIEW_LINE = re.compile(
+    r"(?im)^" + _MARKUP + r"human\s+review"
+    r"(?:\s*[\(\[]\s*" + _HINT + r"\s*[\)\]])?"
+    + _MARKUP + _SEPARATOR + _MARKUP
+    + r"(yes|no)\b(?P<tail>.*)$"
+)
+
+_REASON_LINE = re.compile(
+    r"(?im)^" + _MARKUP + r"review\s+reason"
+    r"(?:\s*[\(\[]\s*" + _HINT + r"\s*[\)\]])?"
+    + _MARKUP + _SEPARATOR + _MARKUP
+    + r"(?P<reason>.*)$"
+)
+
+_DEFAULT_REVIEW_REASON = (
+    "The AI flagged uncertainty or potentially high-impact consequences."
+)
+
+
+def _strip_formatting(text: str) -> str:
+    return re.sub(r"[*_`~#>]+", "", text or "").strip(" \t\r\n-\u2013\u2014")
+
+
+def _usable_reason(text: str) -> str:
+    cleaned = _strip_formatting(text)
+    return cleaned if re.search(r"[A-Za-z0-9]", cleaned) else ""
+
+
 def _review_assessment(decision: str) -> tuple[bool, str | None]:
-    review_match = re.search(
-        r"(?im)^\s*(?:[-*]\s*)?Human review:\s*(YES|NO)\s*$",
-        decision,
-    )
+    review_match = _REVIEW_LINE.search(decision)
     if review_match is None:
         return (
             True,
             "The AI could not provide a valid review assessment; administrator "
             "review is required.",
         )
-    if review_match.group(1).upper() == "NO":
+    if review_match.group(1).casefold() == "no":
         return False, None
 
-    reason_match = re.search(
-        r"(?im)^\s*(?:[-*]\s*)?Review reason:\s*(.+?)\s*$",
-        decision,
-    )
-    reason = reason_match.group(1).strip() if reason_match else ""
-    if not reason or reason.casefold() == "none":
-        reason = "The AI flagged uncertainty or potentially high-impact consequences."
+    reason = ""
+    reason_match = _REASON_LINE.search(decision)
+    if reason_match is not None:
+        reason = _usable_reason(reason_match.group("reason"))
+    if not reason:
+        reason = _usable_reason(review_match.group("tail"))
+    if not reason or reason.rstrip(".").strip().casefold() in {"none", "n/a"}:
+        reason = _DEFAULT_REVIEW_REASON
     return True, reason
 
 

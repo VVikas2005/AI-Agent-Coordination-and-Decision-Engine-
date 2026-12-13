@@ -716,16 +716,18 @@
 }
 
 .auth-back {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   gap: 6px;
-  margin: 0 0 18px;
+  margin: 0 0 22px;
   padding: 0;
   border: 0;
-  color: #3d8565;
+  color: #2f7355;
   background: none;
   font: inherit;
   font-size: 12px;
+  line-height: 1;
   cursor: pointer;
 }
 
@@ -743,26 +745,46 @@
 }
 
 .auth-brand {
-  margin-bottom: 30px;
+  display: flex;
+  width: fit-content;
+  margin-bottom: 26px;
   color: #20372d;
 }
 
-.auth-card h1 {
-  margin: 10px 0 8px;
-  color: #182c26;
-  font-size: 34px;
-  letter-spacing: -0.05em;
+.auth-brand .brand-name span {
+  color: #63736b;
 }
 
-.auth-description,
-.auth-note {
-  color: #728078;
+.auth-card .step-label {
+  display: block;
+}
+
+.auth-card h1 {
+  margin: 8px 0 0;
+  color: #182c26;
+  font-size: 34px;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.auth-description {
+  margin: 10px 0 0;
+  color: #63736b;
   font-size: 12px;
   line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.auth-note {
+  color: #63736b;
+  font-size: 12px;
+  line-height: 1.65;
+  text-wrap: pretty;
 }
 
 .auth-tabs {
-  margin: 24px 0;
+  margin: 24px 0 22px;
   padding: 4px;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -779,23 +801,31 @@
   cursor: pointer;
   font: inherit;
   font-size: 12px;
+  line-height: 1.2;
 }
 
 .auth-tabs button.is-selected {
   color: #285d48;
   background: #fff;
+  font-weight: 650;
   box-shadow: 0 1px 5px rgba(26, 55, 43, 0.1);
 }
 
 .auth-card h2 {
-  margin: 0 0 16px;
+  margin: 0 0 18px;
   color: #2b4035;
   font-size: 16px;
+  line-height: 1.35;
+  text-wrap: balance;
 }
 
 .auth-form {
   display: grid;
-  gap: 9px;
+  gap: 8px;
+}
+
+.auth-form label {
+  margin-top: 8px;
 }
 
 .auth-form label,
@@ -835,8 +865,14 @@
 }
 
 .auth-hint,
+.auth-error,
+.auth-message {
+  margin: 6px 0 0;
+}
+
+.auth-hint,
 .auth-note {
-  color: #78877f;
+  color: #63736b;
 }
 
 .auth-hint code {
@@ -855,11 +891,12 @@
 
 .auth-submit {
   justify-content: center;
+  margin-top: 20px;
 }
 
 .auth-switch {
   margin: 18px 0 0;
-  color: #78877f;
+  color: #63736b;
   text-align: center;
 }
 
@@ -877,6 +914,35 @@
   margin: 22px 0 0;
   padding-top: 16px;
   border-top: 1px solid #edf0ed;
+  color: #63736b;
+}
+
+@media (max-height: 840px) {
+  .auth-page {
+    padding: 18px;
+    align-items: start;
+  }
+
+  .auth-card {
+    padding: 26px;
+  }
+
+  .auth-back {
+    margin-bottom: 16px;
+  }
+
+  .auth-brand {
+    margin-bottom: 20px;
+  }
+
+  .auth-tabs {
+    margin: 20px 0 18px;
+  }
+
+  .auth-note {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
 }
 
 .admin-workspace {

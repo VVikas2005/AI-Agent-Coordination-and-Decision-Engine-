@@ -96,7 +96,11 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
           </button>
         </div>
 
-        <h2>{isSignup ? "Create your account" : `${accountType === "admin" ? "Admin" : "User"} sign in`}</h2>
+        <h2>
+          {isSignup
+            ? "Create your account"
+            : `${accountType === "admin" ? "Admin" : "User"} sign in`}
+        </h2>
         <form className="auth-form" onSubmit={handleSubmit}>
           <label htmlFor="auth-username">Username</label>
           <input
@@ -126,8 +130,16 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
               Local default: <code>Admin</code> / <code>Admin@123</code>
             </p>
           )}
-          {error && <p className="auth-error" role="alert">{error}</p>}
-          {message && <p className="auth-message" role="status">{message}</p>}
+          {error && (
+            <p className="auth-error" role="alert">
+              {error}
+            </p>
+          )}
+          {message && (
+            <p className="auth-message" role="status">
+              {message}
+            </p>
+          )}
           <button className="submit-button auth-submit" disabled={isSubmitting}>
             {isSubmitting
               ? "Please wait..."

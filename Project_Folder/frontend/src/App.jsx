@@ -1,20 +1,471 @@
 import { useEffect, useState } from "react";
+import "./App.css";
+import AdminDashboard from "./AdminDashboard";
+import AuthPanel from "./AuthPanel";
+import { apiRequest } from "./api";
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : "An unexpected error occurred.";
+}
 
 function App() {
-  const [status, setStatus] = useState("Checking backend...");
+  const [token, setToken] = useState("");
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(() =>
+    Boolean(window.sessionStorage.getItem("accessToken")),
+  );
+  const [authMessage, setAuthMessage] = useState("");
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/health")
-      .then((response) => response.json())
-      .then((data) => setStatus(data.message))
-      .catch(() => setStatus("Backend connection failed"));
+    const savedToken = window.sessionStorage.getItem("accessToken");
+    if (!savedToken) return undefined;
+    let isCurrent = true;
+
+    apiRequest("/api/auth/me", savedToken)
+      .then((user) => {
+        if (isCurrent) {
+          setToken(savedToken);
+          setCurrentUser(user);
+        }
+      })
+      .catch((authError) => {
+        window.sessionStorage.removeItem("accessToken");
+        if (isCurrent) setAuthMessage(errorMessage(authError));
+      })
+      .finally(() => {
+        if (isCurrent) setAuthChecking(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
   }, []);
 
+  function handleAuthenticated(session) {
+    window.sessionStorage.setItem("accessToken", session.access_token);
+    setToken(session.access_token);
+    setCurrentUser(session.user);
+    setAuthMessage("");
+  }
+
+  async function handleLogout() {
+    try {
+      await apiRequest("/api/auth/logout", token, { method: "POST" });
+    } catch (logoutError) {
+      setAuthMessage(errorMessage(logoutError));
+    } finally {
+      window.sessionStorage.removeItem("accessToken");
+      setToken("");
+      setCurrentUser(null);
+    }
+  }
+
+  if (authChecking) {
+    return (
+      <main className="auth-page">
+        <p className="queue-empty">Checking your session...</p>
+      </main>
+    );
+  }
+  if (!token || !currentUser) {
+    return (
+      <AuthPanel
+        onAuthenticated={handleAuthenticated}
+        initialMessage={authMessage}
+      />
+    );
+  }
+  if (currentUser.role === "admin") {
+    return (
+      <AdminDashboard
+        token={token}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+      />
+    );
+  }
   return (
-    <div>
-      <h1>AI Agent Coordination & Decision Engine</h1>
-      <h2>Backend Status</h2>
-      <p>{status}</p>
+    <UserWorkspace
+      token={token}
+      currentUser={currentUser}
+      onLogout={handleLogout}
+    />
+  );
+}
+
+function UserWorkspace({ token, currentUser, onLogout }) {
+  const [scenario, setScenario] = useState("");
+  const [agents, setAgents] = useState([]);
+  const [result, setResult] = useState(null);
+  const [showAllAgents, setShowAllAgents] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [error, setError] = useState("");
+  const [backendStatus, setBackendStatus] = useState("checking");
+  const [backendMessage, setBackendMessage] = useState("");
+  const pendingScenarioId =
+    result?.status === "pending_review" ? result.id : null;
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    async function loadWorkspace() {
+      try {
+        const [health, availableAgents] = await Promise.all([
+          apiRequest("/health", null),
+          apiRequest("/api/agents", token),
+        ]);
+
+        if (isCurrent) {
+          setBackendStatus("online");
+          setBackendMessage(health.message);
+          setAgents(availableAgents);
+        }
+      } catch (loadError) {
+        if (isCurrent) {
+          setBackendStatus("offline");
+          setBackendMessage(errorMessage(loadError));
+        }
+      }
+    }
+
+    loadWorkspace();
+    return () => {
+      isCurrent = false;
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (!pendingScenarioId) return undefined;
+    let isCurrent = true;
+
+    async function refreshPendingResult() {
+      try {
+        const latest = await apiRequest(
+          `/api/scenarios/${pendingScenarioId}`,
+          token,
+        );
+        if (isCurrent) setResult(latest);
+      } catch (pollError) {
+        if (isCurrent) setError(errorMessage(pollError));
+      }
+    }
+
+    void refreshPendingResult();
+    const timer = window.setInterval(refreshPendingResult, 5000);
+    return () => {
+      isCurrent = false;
+      window.clearInterval(timer);
+    };
+  }, [pendingScenarioId, token]);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const submittedScenario = scenario.trim();
+    if (!submittedScenario || isAnalyzing) return;
+
+    setError("");
+    setResult(null);
+    setShowAllAgents(false);
+    setIsAnalyzing(true);
+
+    try {
+      const response = await apiRequest("/api/scenarios/analyze", token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario: submittedScenario }),
+      });
+      setResult(response);
+    } catch (analysisError) {
+      setError(errorMessage(analysisError));
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a className="brand" href="#" aria-label="Decision Engine home">
+          <span className="brand-mark" aria-hidden="true">
+            D
+          </span>
+          <span className="brand-name">
+            <strong>Decision Engine</strong>
+            <span>AI coordination platform</span>
+          </span>
+        </a>
+        <div className="topbar-actions">
+          <div
+            className={`connection-status connection-status--${backendStatus}`}
+            role="status"
+          >
+            <span className="status-dot" aria-hidden="true" />
+            {backendStatus === "checking"
+              ? "Connecting"
+              : backendStatus === "online"
+                ? "Backend connected"
+                : "Backend unavailable"}
+          </div>
+          <span className="signed-in-user">{currentUser.username}</span>
+          <button className="logout-button" type="button" onClick={onLogout}>
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace">
+        <section className="intro">
+          <div className="eyebrow">
+            <span className="eyebrow-line" />
+            ENTERPRISE SCENARIO ANALYSIS
+          </div>
+          <h1>
+            Better decisions,
+            <br />
+            <span>from every angle.</span>
+          </h1>
+          <p>
+            Describe the decision in front of you. Planning, research, analysis,
+            decision, and response generation build on one another to create a
+            clear decision brief.
+          </p>
+        </section>
+
+        <div className="workspace-grid">
+          <section className="panel scenario-panel">
+            <div className="panel-heading">
+              <div>
+                <span className="step-label">01 / YOUR SCENARIO</span>
+                <h2>What are you deciding?</h2>
+              </div>
+              <span className="panel-icon" aria-hidden="true">
+                +
+              </span>
+            </div>
+            <p className="panel-description">
+              Include the goal, constraints, timeline, and any important
+              stakeholders.
+            </p>
+
+            <form onSubmit={handleSubmit}>
+              <label className="field-label" htmlFor="scenario">
+                Scenario details
+              </label>
+              <textarea
+                id="scenario"
+                name="scenario"
+                rows="8"
+                maxLength="4000"
+                placeholder="For example: Our main supplier has warned us that a critical component may be delayed by four weeks. We have limited backup stock and a product launch scheduled next month..."
+                value={scenario}
+                onChange={(event) => {
+                  setScenario(event.target.value);
+                  setResult(null);
+                  setError("");
+                }}
+                disabled={isAnalyzing}
+                required
+              />
+              <div className="input-meta">
+                <span>Be specific. The agents will flag missing information.</span>
+                <span>{scenario.length}/4000</span>
+              </div>
+              <button
+                className="submit-button"
+                type="submit"
+                disabled={
+                  isAnalyzing || scenario.trim().length < 3 || agents.length !== 5
+                }
+              >
+                {isAnalyzing ? (
+                  <>
+                    <span className="button-spinner" aria-hidden="true" />
+                    Analyzing with five agents
+                  </>
+                ) : (
+                  <>
+                    Get recommendation
+                    <span aria-hidden="true">&rarr;</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </section>
+
+          <section
+            className="panel result-panel"
+            aria-live="polite"
+            aria-busy={isAnalyzing}
+          >
+            <div className="panel-heading result-heading">
+              <div>
+                <span className="step-label">02 / DECISION BRIEF</span>
+                <h2>Recommendation</h2>
+              </div>
+              {result && (
+                <span className="model-badge">
+                  Ollama / {result.model}
+                </span>
+              )}
+            </div>
+
+            {isAnalyzing ? (
+              <div className="progress-state">
+                <span className="large-spinner" aria-hidden="true" />
+                <h3>Five perspectives, one clear direction.</h3>
+                <p>
+                  Each agent is building on the previous stage. The Response
+                  Generation Agent will prepare the final decision brief.
+                </p>
+                <div className="progress-steps">
+                  <span>Planning</span>
+                  <span>Research</span>
+                  <span>Analysis</span>
+                  <span>Decision</span>
+                  <span>Response generation</span>
+                </div>
+              </div>
+            ) : error ? (
+              <div className="error-state" role="alert">
+                <span className="error-mark" aria-hidden="true">
+                  !
+                </span>
+                <div>
+                  <h3>Analysis could not be completed</h3>
+                  <p>{error}</p>
+                  {backendStatus === "offline" && backendMessage && (
+                    <p className="error-hint">{backendMessage}</p>
+                  )}
+                </div>
+              </div>
+            ) : result?.status === "pending_review" ? (
+              <div className="pending-state" role="status">
+                <span className="pending-icon" aria-hidden="true">!</span>
+                <h3>Waiting for administrator review</h3>
+                <p>
+                  {result.approval_reason ||
+                    "This decision needs an additional review."}
+                </p>
+                <p className="pending-note">
+                  The recommendation will appear here after an admin approves
+                  the AI draft or publishes a manual recommendation.
+                </p>
+              </div>
+            ) : result ? (
+              <div className="analysis-result">
+                <article className="recommendation-card">
+                  <span className="result-label">FINAL RECOMMENDATION</span>
+                  <p>{result.recommendation}</p>
+                </article>
+                {result.agents.length > 0 && (
+                  <>
+                    <button
+                      className="agent-output-toggle"
+                      type="button"
+                      aria-expanded={showAllAgents}
+                      aria-controls="agent-output-details"
+                      onClick={() =>
+                        setShowAllAgents((isVisible) => !isVisible)
+                      }
+                    >
+                      <span>
+                        {showAllAgents
+                          ? "Hide all agent outputs"
+                          : "Show outputs from all 5 agents"}
+                      </span>
+                      <span aria-hidden="true">
+                        {showAllAgents ? "-" : "+"}
+                      </span>
+                    </button>
+                    <div
+                      className="agent-output-details"
+                      id="agent-output-details"
+                      hidden={!showAllAgents}
+                    >
+                      <div className="agent-results-heading">
+                        <h3>All agent outputs</h3>
+                        <span>{result.agents.length} agents</span>
+                      </div>
+                      <div className="agent-results">
+                        {result.agents.map((agent, index) => (
+                          <article className="agent-result" key={agent.id}>
+                            <div className="agent-result-title">
+                              <span className="agent-number">
+                                0{index + 1}
+                              </span>
+                              <div>
+                                <h4>{agent.name}</h4>
+                                <p>{agent.focus}</p>
+                              </div>
+                            </div>
+                            <p className="agent-analysis">{agent.analysis}</p>
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <div className="orbit" aria-hidden="true">
+                  <span className="orbit-core">5</span>
+                  <span className="orbit-node orbit-node--one" />
+                  <span className="orbit-node orbit-node--two" />
+                  <span className="orbit-node orbit-node--three" />
+                  <span className="orbit-node orbit-node--four" />
+                  <span className="orbit-node orbit-node--five" />
+                </div>
+                <h3>Your decision brief starts here.</h3>
+                <p>
+                  Submit a scenario to see five agents pass their findings
+                  through a coordinated workflow.
+                </p>
+                <div className="empty-meta">
+                  <span className="empty-meta-dot" />
+                  {backendStatus === "online"
+                    ? backendMessage
+                    : backendStatus === "checking"
+                      ? "Checking the local backend..."
+                      : "Start the backend to analyze scenarios."}
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <section className="agent-roster" aria-labelledby="agents-heading">
+          <div className="roster-header">
+            <div>
+              <span className="step-label">THE REVIEW TEAM</span>
+              <h2 id="agents-heading">Five agents. One decision.</h2>
+            </div>
+            <span className="roster-caption">Powered by local Ollama</span>
+          </div>
+          {agents.length === 5 ? (
+            <div className="roster-grid">
+              {agents.map((agent, index) => (
+                <article className="roster-card" key={agent.id}>
+                  <span className="roster-number">0{index + 1}</span>
+                  <h3>{agent.name}</h3>
+                  <p>{agent.focus}</p>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="roster-message">
+              {backendStatus === "offline"
+                ? "The analyst team could not be loaded. Check the backend connection."
+                : "Loading the analyst team..."}
+            </p>
+          )}
+        </section>
+
+        <footer className="footer">
+          <span>AI Agent Coordination &amp; Decision Engine</span>
+          <span>Decision support only. Verify critical assumptions.</span>
+        </footer>
+      </main>
     </div>
   );
 }

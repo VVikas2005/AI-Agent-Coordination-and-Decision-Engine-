@@ -442,6 +442,52 @@
   box-shadow: 0 0 10px rgba(224, 164, 88, 0.7);
 }
 
+/* ---------- agent showcase ---------- */
+
+.lg-showcase {
+  width: min(1240px, 100%);
+  margin: 0 auto;
+  padding: 0 clamp(18px, 5vw, 60px) clamp(20px, 3vw, 34px);
+}
+
+.lg-showcase-frame {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--lg-border);
+  border-radius: 24px;
+  background: #071a13;
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.45);
+}
+
+.lg-showcase-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.lg-showcase-caption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 22px;
+  border-top: 1px solid var(--lg-border);
+  color: var(--lg-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.lg-showcase-caption::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lg-mint);
+  box-shadow: 0 0 8px rgba(127, 209, 174, 0.8);
+}
+
 /* ---------- role cards ---------- */
 
 .lg-role-grid {

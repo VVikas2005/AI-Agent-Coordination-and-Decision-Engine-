@@ -290,6 +290,22 @@ function LandingPage({ onSignIn }) {
           </div>
         </section>
 
+        <section className="lg-showcase" aria-label="Agent collaboration">
+          <figure className="lg-showcase-frame" data-reveal>
+            <img
+              className="lg-showcase-img"
+              src="/images/agents.jpg"
+              alt="AI agents coordinating on a decision"
+              width="1400"
+              height="788"
+              loading="lazy"
+            />
+            <figcaption className="lg-showcase-caption">
+              Five specialists, one coordinated decision
+            </figcaption>
+          </figure>
+        </section>
+
         <section id="how" className="lg-section">
           <div className="lg-section-head" data-reveal>
             <span className="lg-eyebrow">The pipeline</span>

@@ -94,6 +94,52 @@ function shorten(text, limit = 150) {
   return value.length <= limit ? value : `${value.slice(0, limit - 1).trim()}…`;
 }
 
+function wordCount(text) {
+  const value = cleanText(text).trim();
+  return value ? value.split(/\s+/).length : 0;
+}
+
+function formatDuration(ms) {
+  if (!ms || Number.isNaN(Number(ms))) return "—";
+  return `${(Number(ms) / 1000).toFixed(1)}s`;
+}
+
+function MiniBarChart({ items, ariaLabel, color = "#4f9376" }) {
+  const max = Math.max(...items.map((item) => item.value), 1);
+  const width = 560;
+  const height = 220;
+  const padX = 28;
+  const padY = 20;
+  const innerW = width - padX * 2;
+  const innerH = height - padY * 2;
+  const gap = 14;
+  const barW = (innerW - gap * (items.length - 1)) / Math.max(items.length, 1);
+
+  return (
+    <div className="mini-chart">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
+        <line x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} className="chart-axis" />
+        {items.map((item, index) => {
+          const barH = Math.max((item.value / max) * (innerH - 18), item.value > 0 ? 4 : 0);
+          const x = padX + index * (barW + gap);
+          const y = height - padY - barH;
+          return (
+            <g key={item.label}>
+              <rect x={x} y={y} width={barW} height={barH} rx="7" fill={item.color || color} opacity={item.muted ? 0.45 : 0.9} />
+              <text x={x + barW / 2} y={Math.max(y - 6, 12)} textAnchor="middle" className="chart-value">
+                {item.displayValue ?? item.value}
+              </text>
+              <text x={x + barW / 2} y={height - 4} textAnchor="middle" className="chart-label">
+                {item.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 function BrandMark({ subtitle }) {
   return (
     <a className="brand" href="#" aria-label="Decision Engine home">
@@ -674,7 +720,12 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         )}
 
         {activePage === "agents" && (
-          <AgentsPage agents={agents} backendStatus={backendStatus} />
+          <AgentsPage
+            agents={agents}
+            backendStatus={backendStatus}
+            result={result}
+            onOpenWorkspace={() => setActivePage("workspace")}
+          />
         )}
 
         {activePage === "history" && (
@@ -714,6 +765,52 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 </button>
               </form>
             </div>
+
+            {history.length > 0 && (() => {
+              const durations = history.filter((run) => Number(run.duration_ms) > 0);
+              const avgMs = durations.length
+                ? Math.round(durations.reduce((sum, run) => sum + Number(run.duration_ms), 0) / durations.length)
+                : 0;
+              const memoryRuns = history.filter((run) => (run.memory_used || []).length > 0).length;
+              const recent = [...history].slice(0, 8).reverse();
+              const chartItems = recent.map((run, index) => ({
+                label: `R${index + 1}`,
+                value: Number(run.duration_ms || 0) / 1000,
+                displayValue: run.duration_ms ? `${(run.duration_ms / 1000).toFixed(0)}s` : "—",
+                color: "#4f9376",
+              }));
+              return (
+                <div className="history-insights">
+                  <div className="history-stats">
+                    <article className="history-stat">
+                      <span className="history-stat-label">Saved runs</span>
+                      <strong className="history-stat-value">{history.length}</strong>
+                      <span className="history-stat-note">Visible in this list</span>
+                    </article>
+                    <article className="history-stat">
+                      <span className="history-stat-label">Average time</span>
+                      <strong className="history-stat-value">{avgMs ? `${(avgMs / 1000).toFixed(1)}s` : "—"}</strong>
+                      <span className="history-stat-note">Per analysis run</span>
+                    </article>
+                    <article className="history-stat">
+                      <span className="history-stat-label">Memory used</span>
+                      <strong className="history-stat-value">{memoryRuns}</strong>
+                      <span className="history-stat-note">Runs that referenced past decisions</span>
+                    </article>
+                  </div>
+                  <div className="history-chart-card">
+                    <div className="agent-latest-head">
+                      <div>
+                        <span className="step-label">RUN DURATION</span>
+                        <h3>Recent analysis time</h3>
+                      </div>
+                      <span className="agent-latest-meta">Seconds per run</span>
+                    </div>
+                    <MiniBarChart items={chartItems} ariaLabel="Recent run durations in seconds" />
+                  </div>
+                </div>
+              );
+            })()}
 
             {historyStatus === "loading" ? (
               <p className="history-message">Loading previous analyses…</p>
@@ -775,7 +872,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   );
 }
 
-function AgentsPage({ agents, backendStatus }) {
+function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
   const [selected, setSelected] = useState("planning");
   const fallbackAgents = [
     { id: "planning", name: "Planning Agent", focus: "Clarifies the objective, constraints, and work plan" },
@@ -787,6 +884,23 @@ function AgentsPage({ agents, backendStatus }) {
   const list = agents.length === 5 ? agents : fallbackAgents;
   const active = list.find((agent) => agent.id === selected) || list[0];
   const detail = AGENT_DETAILS[active.id] || {};
+  const latestAgentOutput =
+    result?.agents?.find((agent) => agent.id === active.id) || null;
+  const chartItems = (result?.agents || []).map((agent, index) => {
+    const meta = AGENT_DETAILS[agent.id] || {};
+    return {
+      label: meta.label || `A${index + 1}`,
+      value: wordCount(agent.analysis),
+      displayValue: `${wordCount(agent.analysis)}w`,
+      color:
+        agent.id === active.id
+          ? "#2f7a5d"
+          : agent.id === "decision"
+            ? "#c79a52"
+            : "#7eac95",
+      muted: agent.id !== active.id,
+    };
+  });
 
   return (
     <div className="agents-page">
@@ -794,7 +908,7 @@ function AgentsPage({ agents, backendStatus }) {
         <div>
           <div className="eyebrow">
             <span className="eyebrow-line" />
-            AGENT COORDINATION
+            AGENT INSIGHTS
           </div>
           <h1>
             Meet the
@@ -802,18 +916,23 @@ function AgentsPage({ agents, backendStatus }) {
             <span>review team.</span>
           </h1>
           <p>
-            Five specialized agents work in a fixed workflow. Each one has a clear
-            responsibility, a defined input, and a structured output — so the final
-            recommendation is traceable.
+            Five specialized agents work in a fixed workflow. Review each role,
+            then inspect what it produced in the latest scenario.
           </p>
         </div>
         <div className="intro-side-card">
-          <span className="step-label">WORKFLOW</span>
-          <strong>Parallel review, then decision</strong>
+          <span className="step-label">LATEST RUN</span>
+          <strong>{result?.run_id ? "Run loaded" : "No run yet"}</strong>
           <p>
-            Planning, Research, and Analysis run first. Decision synthesizes them.
-            Response writes the final brief.
+            {result?.run_id
+              ? "Select an agent to see its latest output and compare contribution by word count."
+              : "Run a scenario in Workspace to see per-agent outputs and charts here."}
           </p>
+          {result?.run_id ? (
+            <button type="button" className="ghost-link-btn" onClick={onOpenWorkspace}>
+              Open in Workspace <span aria-hidden="true">&rarr;</span>
+            </button>
+          ) : null}
         </div>
       </section>
 
@@ -821,6 +940,7 @@ function AgentsPage({ agents, backendStatus }) {
         <div className="agents-list" aria-label="Agents">
           {list.map((agent, index) => {
             const meta = AGENT_DETAILS[agent.id] || {};
+            const output = result?.agents?.find((item) => item.id === agent.id);
             return (
               <button
                 key={agent.id}
@@ -833,6 +953,9 @@ function AgentsPage({ agents, backendStatus }) {
                 <span className="agent-list-body">
                   <span className="agent-list-name">{agent.name}</span>
                   <span className="agent-list-focus">{agent.focus}</span>
+                  {output ? (
+                    <span className="agent-list-meta">{wordCount(output.analysis)} words in latest run</span>
+                  ) : null}
                 </span>
               </button>
             );
@@ -898,6 +1021,40 @@ function AgentsPage({ agents, backendStatus }) {
                 );
               })}
             </div>
+          </div>
+
+          <div className="agent-latest">
+            <div className="agent-latest-head">
+              <div>
+                <span className="step-label">LATEST OUTPUT</span>
+                <h3>{active.name} result</h3>
+              </div>
+              {latestAgentOutput ? (
+                <span className="agent-latest-meta">{wordCount(latestAgentOutput.analysis)} words</span>
+              ) : null}
+            </div>
+            {latestAgentOutput ? (
+              <p className="agent-latest-text">{cleanText(latestAgentOutput.analysis)}</p>
+            ) : (
+              <p className="agent-latest-empty">
+                No run output yet. Submit a scenario in Workspace to see this agent’s real output here.
+              </p>
+            )}
+          </div>
+
+          <div className="agent-chart-block">
+            <div className="agent-latest-head">
+              <div>
+                <span className="step-label">OUTPUT COMPARISON</span>
+                <h3>Agent contribution (latest run)</h3>
+              </div>
+              <span className="agent-latest-meta">Words per agent</span>
+            </div>
+            {chartItems.length > 0 ? (
+              <MiniBarChart items={chartItems} ariaLabel="Word count by agent for the latest run" />
+            ) : (
+              <p className="agent-latest-empty">Run a scenario to generate chart data.</p>
+            )}
           </div>
         </article>
       </div>

@@ -1690,3 +1690,139 @@
     padding: 8px 10px;
   }
 }
+
+/* --- charts / insights --- */
+.mini-chart {
+  width: 100%;
+  overflow-x: auto;
+}
+.mini-chart svg {
+  width: 100%;
+  min-width: 320px;
+  height: auto;
+  display: block;
+}
+.chart-axis {
+  stroke: #d7e3db;
+  stroke-width: 1;
+}
+.chart-value {
+  fill: #567166;
+  font-size: 10px;
+  font-family: var(--mono);
+}
+.chart-label {
+  fill: #6f7f78;
+  font-size: 10px;
+  font-family: var(--mono);
+}
+
+.agent-list-meta {
+  margin-top: 4px;
+  color: #5b8a74;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.agent-latest,
+.agent-chart-block {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #ebefec;
+}
+.agent-latest-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.agent-latest-head h3 {
+  margin: 8px 0 0;
+  color: #223a30;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.agent-latest-meta {
+  color: #72827a;
+  font-family: var(--mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.agent-latest-text {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid #e6ece8;
+  border-radius: 12px;
+  color: #51635a;
+  background: #f8fbf9;
+  font-size: 12px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.agent-latest-empty {
+  margin: 0;
+  color: #7a8a83;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.history-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.history-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+.history-stat,
+.history-chart-card {
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+.history-stat {
+  padding: 18px;
+}
+.history-stat-label {
+  display: block;
+  color: #6f7f78;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.history-stat-value {
+  display: block;
+  margin: 10px 0 6px;
+  color: #1f342b;
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.history-stat-note {
+  display: block;
+  color: #73827b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.history-chart-card {
+  padding: 18px 20px;
+}
+@media (max-width: 1120px) {
+  .history-insights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 720px) {
+  .history-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-latest-head {
+    flex-direction: column;
+  }
+}

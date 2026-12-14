@@ -35,6 +35,20 @@ class ScenarioAnalysisResponse(BaseModel):
     approval_reason: str | None
 
 
+class RunFeedback(BaseModel):
+    helpful: bool | None = None
+    note: str = ""
+    outcome: Literal["worked", "partial", "did_not_work"] | None = None
+    updated_at: datetime | None = None
+
+    @field_validator("updated_at")
+    @classmethod
+    def updated_at_is_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 class ScenarioRunSummary(BaseModel):
     run_id: str
     scenario: str
@@ -44,6 +58,7 @@ class ScenarioRunSummary(BaseModel):
     created_at: datetime
     duration_ms: int | None = None
     memory_used: list[str] = Field(default_factory=list)
+    feedback: RunFeedback | None = None
 
     @field_validator("created_at")
     @classmethod
@@ -96,3 +111,14 @@ class ReviewActionResponse(BaseModel):
     id: str
     status: Literal["approved"]
     recommendation: str
+
+
+class RunFeedbackRequest(BaseModel):
+    helpful: bool | None = None
+    note: str = Field(default="", max_length=1000)
+    outcome: Literal["worked", "partial", "did_not_work"] | None = None
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value: str) -> str:
+        return value.strip()

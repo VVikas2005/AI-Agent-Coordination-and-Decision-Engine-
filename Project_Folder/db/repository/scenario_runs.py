@@ -218,3 +218,30 @@ def count_scenario_runs(user_id: Optional[str] = None) -> int:
         return get_collection(COLLECTION).count_documents(filters)
     except PyMongoError as error:
         raise StorageError(f"Could not count scenario runs: {error}") from error
+
+
+def set_run_feedback(
+    run_id: str,
+    *,
+    user_id: str,
+    helpful: Optional[bool],
+    note: str = "",
+    outcome: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Store user feedback for a run owned by ``user_id``."""
+    feedback = {
+        "helpful": helpful,
+        "note": note.strip(),
+        "outcome": outcome,
+        "updated_at": datetime.now(timezone.utc),
+    }
+    try:
+        result = get_collection(COLLECTION).update_one(
+            {"run_id": run_id, "user_id": str(user_id)},
+            {"$set": {"feedback": feedback}},
+        )
+    except PyMongoError as error:
+        raise StorageError(f"Could not save feedback: {error}") from error
+    if result.matched_count == 0:
+        return None
+    return get_scenario_run(run_id, user_id=user_id)

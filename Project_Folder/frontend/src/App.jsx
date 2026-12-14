@@ -263,6 +263,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [historyError, setHistoryError] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
   const [selectedRunId, setSelectedRunId] = useState(null);
+  const [feedbackNote, setFeedbackNote] = useState("");
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [feedbackMessage, setFeedbackMessage] = useState("");
   const pendingScenarioId =
     result?.status === "pending_review" ? result.id : null;
 
@@ -291,11 +294,38 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setSelectedRunId(runId);
       setShowAllAgents(true);
       setSelectedAgentOutput(run.agents?.[0]?.id || "");
+      setFeedbackNote(run.feedback?.note || "");
+      setFeedbackMessage("");
       setError("");
       setActivePage("workspace");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (loadError) {
       setHistoryError(errorMessage(loadError));
+    }
+  }
+
+  async function submitFeedback(helpful, outcome = null) {
+    if (!result?.run_id || feedbackBusy) return;
+    setFeedbackBusy(true);
+    setFeedbackMessage("");
+    try {
+      const updated = await apiRequest(`/api/runs/${result.run_id}/feedback`, token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          helpful,
+          note: feedbackNote,
+          outcome,
+        }),
+      });
+      setResult((current) => ({ ...(current || {}), ...updated }));
+      setFeedbackNote(updated.feedback?.note || "");
+      setFeedbackMessage("Feedback saved.");
+      await loadHistory(historyQuery);
+    } catch (saveError) {
+      setFeedbackMessage(errorMessage(saveError));
+    } finally {
+      setFeedbackBusy(false);
     }
   }
 
@@ -381,6 +411,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setResult(response);
       setSelectedRunId(response.run_id || null);
       setSelectedAgentOutput(response.agents?.[0]?.id || "");
+      setFeedbackNote("");
+      setFeedbackMessage("");
       await loadHistory(historyQuery);
     } catch (analysisError) {
       setError(errorMessage(analysisError));
@@ -612,6 +644,83 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         </p>
                       )}
                     </article>
+
+                    {result.run_id && (
+                      <div className="feedback-card">
+                        <div className="feedback-head">
+                          <div>
+                            <span className="step-label">FEEDBACK</span>
+                            <h3>Was this recommendation helpful?</h3>
+                          </div>
+                          {result.feedback?.updated_at ? (
+                            <span className="feedback-saved">Saved</span>
+                          ) : null}
+                        </div>
+                        <div className="feedback-actions">
+                          <button
+                            type="button"
+                            className={`feedback-btn${result.feedback?.helpful === true ? " is-active" : ""}`}
+                            onClick={() => submitFeedback(true, result.feedback?.outcome || null)}
+                            disabled={feedbackBusy}
+                          >
+                            Helpful
+                          </button>
+                          <button
+                            type="button"
+                            className={`feedback-btn${result.feedback?.helpful === false ? " is-active" : ""}`}
+                            onClick={() => submitFeedback(false, result.feedback?.outcome || null)}
+                            disabled={feedbackBusy}
+                          >
+                            Not helpful
+                          </button>
+                          <select
+                            className="feedback-select"
+                            value={result.feedback?.outcome || ""}
+                            onChange={(event) =>
+                              submitFeedback(
+                                result.feedback?.helpful ?? null,
+                                event.target.value || null,
+                              )
+                            }
+                            disabled={feedbackBusy}
+                            aria-label="Outcome"
+                          >
+                            <option value="">Outcome (optional)</option>
+                            <option value="worked">Worked</option>
+                            <option value="partial">Partly worked</option>
+                            <option value="did_not_work">Did not work</option>
+                          </select>
+                        </div>
+                        <label className="feedback-note-label" htmlFor="feedback-note">
+                          Note (optional)
+                        </label>
+                        <textarea
+                          id="feedback-note"
+                          className="feedback-note"
+                          rows="2"
+                          maxLength="1000"
+                          placeholder="What was right or wrong about this recommendation?"
+                          value={feedbackNote}
+                          onChange={(event) => setFeedbackNote(event.target.value)}
+                        />
+                        <div className="feedback-footer">
+                          <button
+                            type="button"
+                            className="feedback-save"
+                            onClick={() =>
+                              submitFeedback(
+                                result.feedback?.helpful ?? null,
+                                result.feedback?.outcome || null,
+                              )
+                            }
+                            disabled={feedbackBusy}
+                          >
+                            {feedbackBusy ? "Saving..." : "Save note"}
+                          </button>
+                          {feedbackMessage ? <span className="feedback-message">{feedbackMessage}</span> : null}
+                        </div>
+                      </div>
+                    )}
                     {result.agents.length > 0 && (
                       <>
                         <button
@@ -855,6 +964,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           {run.memory_used.length === 1 ? "" : "s"}
                         </span>
                       ) : null}
+                      {run.feedback?.helpful === true ? <span className="history-feedback good">Helpful</span> : null}
+                      {run.feedback?.helpful === false ? <span className="history-feedback bad">Not helpful</span> : null}
                     </span>
                   </button>
                 ))}

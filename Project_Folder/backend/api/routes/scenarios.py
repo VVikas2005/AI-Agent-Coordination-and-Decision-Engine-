@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from backend.agents.roles import AGENT_ROLES
 from backend.api.schemas.scenarios import (
     AgentProfileResponse,
+    RunFeedbackRequest,
     ScenarioAnalysisRequest,
     ScenarioRunDetail,
     ScenarioRunSummary,
@@ -221,6 +222,30 @@ def get_scenario_run_route(
 ) -> ScenarioRunDetail:
     try:
         document = scenario_runs.get_scenario_run(run_id, user_id=user["id"])
+    except StorageError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=f"MongoDB is unavailable: {error}",
+        ) from error
+    if document is None:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' was not found.")
+    return ScenarioRunDetail(**document)
+
+
+@router.post("/runs/{run_id}/feedback", response_model=ScenarioRunDetail)
+def save_run_feedback_route(
+    run_id: str,
+    request: RunFeedbackRequest,
+    user: dict[str, str] = Depends(get_current_user),
+) -> ScenarioRunDetail:
+    try:
+        document = scenario_runs.set_run_feedback(
+            run_id,
+            user_id=user["id"],
+            helpful=request.helpful,
+            note=request.note,
+            outcome=request.outcome,
+        )
     except StorageError as error:
         raise HTTPException(
             status_code=503,

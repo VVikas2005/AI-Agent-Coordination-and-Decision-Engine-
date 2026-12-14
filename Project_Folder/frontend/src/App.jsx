@@ -5,6 +5,51 @@ import AuthPanel from "./AuthPanel";
 import LandingPage from "./LandingPage";
 import { apiRequest } from "./api";
 
+const AGENT_DETAILS = {
+  planning: {
+    step: "01",
+    label: "Planning",
+    receives: ["The scenario you submit"],
+    produces: ["Objective", "Explicit facts", "Evaluation criteria"],
+    note: "Frames the decision without proposing a solution. Runs in parallel with Research and Analysis.",
+  },
+  research: {
+    step: "02",
+    label: "Research",
+    receives: ["The scenario you submit"],
+    produces: ["Known facts", "Uncertainties", "Evidence to gather"],
+    note: "Identifies what is known, unknown, and worth verifying. Runs in parallel with Planning and Analysis.",
+  },
+  analysis: {
+    step: "03",
+    label: "Analysis",
+    receives: ["The scenario you submit"],
+    produces: ["Options", "Risks", "Missing evidence"],
+    note: "Compares realistic options and trade-offs. Runs in parallel with Planning and Research.",
+  },
+  decision: {
+    step: "04",
+    label: "Decision",
+    receives: ["Scenario + outputs from Planning, Research, and Analysis"],
+    produces: [
+      "Decision",
+      "Reason",
+      "Trigger",
+      "Next step",
+      "Human review",
+      "Review reason",
+    ],
+    note: "Chooses the safest justified next move and flags cases that need administrator review.",
+  },
+  response: {
+    step: "05",
+    label: "Response",
+    receives: ["Scenario + the Decision Agent output"],
+    produces: ["Recommendation", "Do now", "Reassess if"],
+    note: "Turns the decision into a clear brief for the user. This is the final output you see.",
+  },
+};
+
 function errorMessage(error) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
@@ -36,6 +81,20 @@ function formatTimestamp(value) {
 function shorten(text, limit = 150) {
   const value = String(text || "").replace(/\s+/g, " ").trim();
   return value.length <= limit ? value : `${value.slice(0, limit - 1).trim()}…`;
+}
+
+function BrandMark({ subtitle }) {
+  return (
+    <a className="brand" href="#" aria-label="Decision Engine home">
+      <span className="brand-mark" aria-hidden="true">
+        D
+      </span>
+      <span className="brand-name">
+        <strong>Decision Engine</strong>
+        <span>{subtitle}</span>
+      </span>
+    </a>
+  );
 }
 
 function App() {
@@ -132,10 +191,12 @@ function App() {
 }
 
 function UserWorkspace({ token, currentUser, onLogout }) {
+  const [activePage, setActivePage] = useState("workspace");
   const [scenario, setScenario] = useState("");
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
   const [showAllAgents, setShowAllAgents] = useState(false);
+  const [selectedAgentOutput, setSelectedAgentOutput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState("");
   const [backendStatus, setBackendStatus] = useState("checking");
@@ -172,7 +233,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setResult(run);
       setSelectedRunId(runId);
       setShowAllAgents(true);
+      setSelectedAgentOutput(run.agents?.[0]?.id || "");
       setError("");
+      setActivePage("workspace");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (loadError) {
       setHistoryError(errorMessage(loadError));
@@ -180,7 +243,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   }
 
   useEffect(() => {
-    loadHistory("");
+    const timer = window.setTimeout(() => {
+      void loadHistory("");
+    }, 0);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -245,6 +311,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setError("");
     setResult(null);
     setShowAllAgents(false);
+    setSelectedAgentOutput("");
     setSelectedRunId(null);
     setIsAnalyzing(true);
 
@@ -256,6 +323,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       });
       setResult(response);
       setSelectedRunId(response.run_id || null);
+      setSelectedAgentOutput(response.agents?.[0]?.id || "");
       await loadHistory(historyQuery);
     } catch (analysisError) {
       setError(errorMessage(analysisError));
@@ -264,18 +332,32 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     }
   }
 
+  const navItems = [
+    { id: "workspace", label: "Workspace" },
+    { id: "agents", label: "Agents" },
+    { id: "history", label: "History" },
+  ];
+
   return (
     <div className="app">
-      <header className="topbar">
-        <a className="brand" href="#" aria-label="Decision Engine home">
-          <span className="brand-mark" aria-hidden="true">
-            D
-          </span>
-          <span className="brand-name">
-            <strong>Decision Engine</strong>
-            <span>AI coordination platform</span>
-          </span>
-        </a>
+      <header className="topbar topbar-nav">
+        <BrandMark subtitle="AI coordination platform" />
+        <nav className="app-nav" aria-label="Primary">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`app-nav-link${activePage === item.id ? " is-active" : ""}`}
+              onClick={() => setActivePage(item.id)}
+              aria-current={activePage === item.id ? "page" : undefined}
+            >
+              {item.label}
+              {item.id === "history" && history.length > 0 ? (
+                <span className="app-nav-count">{history.length}</span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
         <div className="topbar-actions">
           <div
             className={`connection-status connection-status--${backendStatus}`}
@@ -288,7 +370,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 ? "Backend connected"
                 : "Backend unavailable"}
           </div>
-          <span className="signed-in-user">{currentUser.username}</span>
+          <span className="signed-in-user" title={currentUser.username}>
+            {currentUser.username}
+          </span>
           <button className="logout-button" type="button" onClick={onLogout}>
             Sign out
           </button>
@@ -296,353 +380,516 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       </header>
 
       <main className="workspace">
-        <section className="intro">
-          <div className="eyebrow">
-            <span className="eyebrow-line" />
-            ENTERPRISE SCENARIO ANALYSIS
-          </div>
-          <h1>
-            Better decisions,
-            <br />
-            <span>from every angle.</span>
-          </h1>
-          <p>
-            Describe the decision in front of you. Planning, research, analysis,
-            decision, and response generation build on one another to create a
-            clear decision brief.
-          </p>
-        </section>
-
-        <div className="workspace-grid">
-          <section className="panel scenario-panel">
-            <div className="panel-heading">
+        {activePage === "workspace" && (
+          <>
+            <section className="intro intro-with-actions">
               <div>
-                <span className="step-label">01 / YOUR SCENARIO</span>
-                <h2>What are you deciding?</h2>
+                <div className="eyebrow">
+                  <span className="eyebrow-line" />
+                  ENTERPRISE SCENARIO ANALYSIS
+                </div>
+                <h1>
+                  Better decisions,
+                  <br />
+                  <span>from every angle.</span>
+                </h1>
+                <p>
+                  Describe the decision in front of you. Planning, research,
+                  analysis, decision, and response generation build on one another
+                  to create a clear decision brief.
+                </p>
               </div>
-              <span className="panel-icon" aria-hidden="true">
-                +
-              </span>
-            </div>
-            <p className="panel-description">
-              Include the goal, constraints, timeline, and any important
-              stakeholders.
-            </p>
+              <div className="intro-side-card">
+                <span className="step-label">WORKSPACE</span>
+                <strong>5 agents · 1 coordinated brief</strong>
+                <p>
+                  Each agent has a defined role. Open the Agents page to see how
+                  they work together.
+                </p>
+                <button
+                  type="button"
+                  className="ghost-link-btn"
+                  onClick={() => setActivePage("agents")}
+                >
+                  View agent roles <span aria-hidden="true">&rarr;</span>
+                </button>
+              </div>
+            </section>
 
-            <form onSubmit={handleSubmit}>
-              <label className="field-label" htmlFor="scenario">
-                Scenario details
-              </label>
-              <textarea
-                id="scenario"
-                name="scenario"
-                rows="8"
-                maxLength="4000"
-                placeholder="For example: Our main supplier has warned us that a critical component may be delayed by four weeks. We have limited backup stock and a product launch scheduled next month..."
-                value={scenario}
-                onChange={(event) => {
-                  setScenario(event.target.value);
-                  setResult(null);
-                  setSelectedRunId(null);
-                  setError("");
-                }}
-                disabled={isAnalyzing}
-                required
-              />
-              <div className="input-meta">
-                <span>Be specific. The agents will flag missing information.</span>
-                <span>{scenario.length}/4000</span>
-              </div>
-              <button
-                className="submit-button"
-                type="submit"
-                disabled={
-                  isAnalyzing || scenario.trim().length < 3 || agents.length !== 5
-                }
+            <div className="workspace-grid">
+              <section className="panel scenario-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="step-label">01 / YOUR SCENARIO</span>
+                    <h2>What are you deciding?</h2>
+                  </div>
+                  <span className="panel-icon" aria-hidden="true">
+                    +
+                  </span>
+                </div>
+                <p className="panel-description">
+                  Include the goal, constraints, timeline, and any important
+                  stakeholders.
+                </p>
+
+                <form onSubmit={handleSubmit}>
+                  <label className="field-label" htmlFor="scenario">
+                    Scenario details
+                  </label>
+                  <textarea
+                    id="scenario"
+                    name="scenario"
+                    rows="8"
+                    maxLength="4000"
+                    placeholder="For example: Our main supplier has warned us that a critical component may be delayed by four weeks. We have limited backup stock and a product launch scheduled next month..."
+                    value={scenario}
+                    onChange={(event) => {
+                      setScenario(event.target.value);
+                      setResult(null);
+                      setSelectedRunId(null);
+                      setError("");
+                    }}
+                    disabled={isAnalyzing}
+                    required
+                  />
+                  <div className="input-meta">
+                    <span>Be specific. The agents will flag missing information.</span>
+                    <span>{scenario.length}/4000</span>
+                  </div>
+                  <button
+                    className="submit-button"
+                    type="submit"
+                    disabled={
+                      isAnalyzing || scenario.trim().length < 3 || agents.length !== 5
+                    }
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <span className="button-spinner" aria-hidden="true" />
+                        Analyzing with five agents
+                      </>
+                    ) : (
+                      <>
+                        Get recommendation
+                        <span aria-hidden="true">&rarr;</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              </section>
+
+              <section
+                className="panel result-panel"
+                aria-live="polite"
+                aria-busy={isAnalyzing}
               >
-                {isAnalyzing ? (
-                  <>
-                    <span className="button-spinner" aria-hidden="true" />
-                    Analyzing with five agents
-                  </>
-                ) : (
-                  <>
-                    Get recommendation
-                    <span aria-hidden="true">&rarr;</span>
-                  </>
-                )}
-              </button>
-            </form>
-          </section>
+                <div className="panel-heading result-heading">
+                  <div>
+                    <span className="step-label">02 / DECISION BRIEF</span>
+                    <h2>Recommendation</h2>
+                  </div>
+                  {result && (
+                    <span className="model-badge">
+                      Ollama / {result.model}
+                    </span>
+                  )}
+                </div>
 
-          <section
-            className="panel result-panel"
-            aria-live="polite"
-            aria-busy={isAnalyzing}
-          >
-            <div className="panel-heading result-heading">
+                {isAnalyzing ? (
+                  <div className="progress-state">
+                    <span className="large-spinner" aria-hidden="true" />
+                    <h3>Five perspectives, one clear direction.</h3>
+                    <p>
+                      Each agent is building on the previous stage. The Response
+                      Generation Agent will prepare the final decision brief.
+                    </p>
+                    <div className="progress-steps">
+                      <span>Planning</span>
+                      <span>Research</span>
+                      <span>Analysis</span>
+                      <span>Decision</span>
+                      <span>Response generation</span>
+                    </div>
+                  </div>
+                ) : error ? (
+                  <div className="error-state" role="alert">
+                    <span className="error-mark" aria-hidden="true">
+                      !
+                    </span>
+                    <div>
+                      <h3>Analysis could not be completed</h3>
+                      <p>{error}</p>
+                      {backendStatus === "offline" && backendMessage && (
+                        <p className="error-hint">{backendMessage}</p>
+                      )}
+                    </div>
+                  </div>
+                ) : result?.status === "pending_review" ? (
+                  <div className="pending-state" role="status">
+                    <span className="pending-icon" aria-hidden="true">!</span>
+                    <h3>Waiting for administrator review</h3>
+                    <p>
+                      {result.approval_reason ||
+                        "This decision needs an additional review."}
+                    </p>
+                    <p className="pending-note">
+                      The recommendation will appear here after an admin approves
+                      the AI draft or publishes a manual recommendation.
+                    </p>
+                  </div>
+                ) : result ? (
+                  <div className="analysis-result">
+                    <article className="recommendation-card">
+                      <span className="result-label">FINAL RECOMMENDATION</span>
+                      <p>{result.recommendation}</p>
+                      {result.run_id && (
+                        <p className="run-reference">
+                          Saved to MongoDB &middot; {result.run_id}
+                        </p>
+                      )}
+                      {result.memory_used?.length > 0 && (
+                        <p className="memory-reference">
+                          Memory: used {result.memory_used.length} previous run
+                          {result.memory_used.length === 1 ? "" : "s"} &middot;{" "}
+                          {result.memory_used.join(", ")}
+                        </p>
+                      )}
+                    </article>
+                    {result.agents.length > 0 && (
+                      <>
+                        <button
+                          className="agent-output-toggle"
+                          type="button"
+                          aria-expanded={showAllAgents}
+                          aria-controls="agent-output-details"
+                          onClick={() =>
+                            setShowAllAgents((isVisible) => !isVisible)
+                          }
+                        >
+                          <span>
+                            {showAllAgents
+                              ? "Hide agent outputs"
+                              : "Show outputs from all 5 agents"}
+                          </span>
+                          <span aria-hidden="true">
+                            {showAllAgents ? "-" : "+"}
+                          </span>
+                        </button>
+                        <div
+                          className="agent-output-details"
+                          id="agent-output-details"
+                          hidden={!showAllAgents}
+                        >
+                          <div className="agent-results-heading">
+                            <h3>All agent outputs</h3>
+                            <span>{result.agents.length} agents</span>
+                          </div>
+                          <div className="agent-tabs" role="tablist" aria-label="Agent outputs">
+                            {result.agents.map((agent, index) => {
+                              const activeId =
+                                selectedAgentOutput || result.agents[0]?.id;
+                              return (
+                                <button
+                                  key={agent.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={activeId === agent.id}
+                                  className={`agent-tab${activeId === agent.id ? " is-active" : ""}`}
+                                  onClick={() => setSelectedAgentOutput(agent.id)}
+                                >
+                                  <span className="agent-tab-step">0{index + 1}</span>
+                                  <span className="agent-tab-name">
+                                    {AGENT_DETAILS[agent.id]?.label || agent.name.replace(" Agent", "")}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {result.agents
+                            .filter((agent) => {
+                              const activeId =
+                                selectedAgentOutput || result.agents[0]?.id;
+                              return agent.id === activeId;
+                            })
+                            .map((agent) => {
+                              const index = result.agents.findIndex(
+                                (a) => a.id === agent.id,
+                              );
+                              return (
+                                <article className="agent-result agent-result--detail" key={agent.id}>
+                                  <div className="agent-result-title">
+                                    <span className="agent-number">0{index + 1}</span>
+                                    <div>
+                                      <h4>{agent.name}</h4>
+                                      <p>{agent.focus}</p>
+                                    </div>
+                                  </div>
+                                  <p className="agent-analysis">{agent.analysis}</p>
+                                </article>
+                              );
+                            })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="empty-state">
+                    <div className="orbit" aria-hidden="true">
+                      <span className="orbit-core">5</span>
+                      <span className="orbit-node orbit-node--one" />
+                      <span className="orbit-node orbit-node--two" />
+                      <span className="orbit-node orbit-node--three" />
+                      <span className="orbit-node orbit-node--four" />
+                      <span className="orbit-node orbit-node--five" />
+                    </div>
+                    <h3>Your decision brief starts here.</h3>
+                    <p>
+                      Submit a scenario to see five agents pass their findings
+                      through a coordinated workflow.
+                    </p>
+                    <div className="empty-meta">
+                      <span className="empty-meta-dot" />
+                      {backendStatus === "online"
+                        ? backendMessage
+                        : backendStatus === "checking"
+                          ? "Checking the local backend..."
+                          : "Start the backend to analyze scenarios."}
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+          </>
+        )}
+
+        {activePage === "agents" && (
+          <AgentsPage agents={agents} backendStatus={backendStatus} />
+        )}
+
+        {activePage === "history" && (
+          <section className="history-section history-page" aria-labelledby="history-heading">
+            <div className="history-header">
               <div>
-                <span className="step-label">02 / DECISION BRIEF</span>
-                <h2>Recommendation</h2>
+                <span className="step-label">MEMORY &amp; HISTORY</span>
+                <h2 id="history-heading">Previous analyses</h2>
+                <p className="history-page-lead">
+                  Reopen a saved run to review its recommendation and every agent output.
+                </p>
               </div>
-              {result && (
-                <span className="model-badge">
-                  Ollama / {result.model}
-                </span>
-              )}
+              <form
+                className="history-search"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  loadHistory(historyQuery);
+                }}
+              >
+                <input
+                  type="search"
+                  value={historyQuery}
+                  onChange={(event) => setHistoryQuery(event.target.value)}
+                  placeholder="Search scenarios or recommendations"
+                  aria-label="Search previous analyses"
+                />
+                <button type="submit" disabled={historyStatus === "loading"}>
+                  Search
+                </button>
+                <button
+                  type="button"
+                  className="history-refresh"
+                  onClick={() => loadHistory(historyQuery)}
+                  disabled={historyStatus === "loading"}
+                >
+                  Refresh
+                </button>
+              </form>
             </div>
 
-            {isAnalyzing ? (
-              <div className="progress-state">
-                <span className="large-spinner" aria-hidden="true" />
-                <h3>Five perspectives, one clear direction.</h3>
-                <p>
-                  Each agent is building on the previous stage. The Response
-                  Generation Agent will prepare the final decision brief.
-                </p>
-                <div className="progress-steps">
-                  <span>Planning</span>
-                  <span>Research</span>
-                  <span>Analysis</span>
-                  <span>Decision</span>
-                  <span>Response generation</span>
-                </div>
-              </div>
-            ) : error ? (
-              <div className="error-state" role="alert">
-                <span className="error-mark" aria-hidden="true">
-                  !
-                </span>
-                <div>
-                  <h3>Analysis could not be completed</h3>
-                  <p>{error}</p>
-                  {backendStatus === "offline" && backendMessage && (
-                    <p className="error-hint">{backendMessage}</p>
-                  )}
-                </div>
-              </div>
-            ) : result?.status === "pending_review" ? (
-              <div className="pending-state" role="status">
-                <span className="pending-icon" aria-hidden="true">!</span>
-                <h3>Waiting for administrator review</h3>
-                <p>
-                  {result.approval_reason ||
-                    "This decision needs an additional review."}
-                </p>
-                <p className="pending-note">
-                  The recommendation will appear here after an admin approves
-                  the AI draft or publishes a manual recommendation.
-                </p>
-              </div>
-            ) : result ? (
-              <div className="analysis-result">
-                <article className="recommendation-card">
-                  <span className="result-label">FINAL RECOMMENDATION</span>
-                  <p>{result.recommendation}</p>
-                  {result.run_id && (
-                    <p className="run-reference">
-                      Saved to MongoDB &middot; {result.run_id}
-                    </p>
-                  )}
-                  {result.memory_used?.length > 0 && (
-                    <p className="memory-reference">
-                      Memory: used {result.memory_used.length} previous run
-                      {result.memory_used.length === 1 ? "" : "s"} &middot;{" "}
-                      {result.memory_used.join(", ")}
-                    </p>
-                  )}
-                </article>
-                {result.agents.length > 0 && (
-                  <>
-                    <button
-                      className="agent-output-toggle"
-                      type="button"
-                      aria-expanded={showAllAgents}
-                      aria-controls="agent-output-details"
-                      onClick={() =>
-                        setShowAllAgents((isVisible) => !isVisible)
-                      }
-                    >
-                      <span>
-                        {showAllAgents
-                          ? "Hide all agent outputs"
-                          : "Show outputs from all 5 agents"}
-                      </span>
-                      <span aria-hidden="true">
-                        {showAllAgents ? "-" : "+"}
-                      </span>
-                    </button>
-                    <div
-                      className="agent-output-details"
-                      id="agent-output-details"
-                      hidden={!showAllAgents}
-                    >
-                      <div className="agent-results-heading">
-                        <h3>All agent outputs</h3>
-                        <span>{result.agents.length} agents</span>
-                      </div>
-                      <div className="agent-results">
-                        {result.agents.map((agent, index) => (
-                          <article className="agent-result" key={agent.id}>
-                            <div className="agent-result-title">
-                              <span className="agent-number">
-                                0{index + 1}
-                              </span>
-                              <div>
-                                <h4>{agent.name}</h4>
-                                <p>{agent.focus}</p>
-                              </div>
-                            </div>
-                            <p className="agent-analysis">{agent.analysis}</p>
-                          </article>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+            {historyStatus === "loading" ? (
+              <p className="history-message">Loading previous analyses…</p>
+            ) : historyStatus === "error" ? (
+              <p className="history-message history-message--error">{historyError}</p>
+            ) : history.length === 0 ? (
+              <p className="history-message">
+                No analyses yet. Run a scenario to create the first one.
+              </p>
             ) : (
-              <div className="empty-state">
-                <div className="orbit" aria-hidden="true">
-                  <span className="orbit-core">5</span>
-                  <span className="orbit-node orbit-node--one" />
-                  <span className="orbit-node orbit-node--two" />
-                  <span className="orbit-node orbit-node--three" />
-                  <span className="orbit-node orbit-node--four" />
-                  <span className="orbit-node orbit-node--five" />
-                </div>
-                <h3>Your decision brief starts here.</h3>
-                <p>
-                  Submit a scenario to see five agents pass their findings
-                  through a coordinated workflow.
-                </p>
-                <div className="empty-meta">
-                  <span className="empty-meta-dot" />
-                  {backendStatus === "online"
-                    ? backendMessage
-                    : backendStatus === "checking"
-                      ? "Checking the local backend..."
-                      : "Start the backend to analyze scenarios."}
-                </div>
+              <div className="history-list">
+                {history.map((run) => (
+                  <button
+                    type="button"
+                    key={run.run_id}
+                    className={`history-item${
+                      selectedRunId === run.run_id ? " history-item--active" : ""
+                    }`}
+                    onClick={() => openHistoryRun(run.run_id)}
+                  >
+                    <span className="history-item-top">
+                      <span className="history-run-id">{run.run_id}</span>
+                      <time dateTime={run.created_at}>
+                        {formatTimestamp(run.created_at)}
+                      </time>
+                    </span>
+                    <span className="history-scenario">
+                      {shorten(run.scenario, 160)}
+                    </span>
+                    <span className="history-recommendation">
+                      {shorten(run.recommendation, 140)}
+                    </span>
+                    <span className="history-meta">
+                      <span>{run.agent_count} agents</span>
+                      <span>{run.model}</span>
+                      {run.duration_ms ? (
+                        <span>{(run.duration_ms / 1000).toFixed(1)}s</span>
+                      ) : null}
+                      {run.memory_used?.length ? (
+                        <span>
+                          {run.memory_used.length} memory link
+                          {run.memory_used.length === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
           </section>
-        </div>
-
-        <section className="history-section" aria-labelledby="history-heading">
-          <div className="history-header">
-            <div>
-              <span className="step-label">03 / MEMORY &amp; HISTORY</span>
-              <h2 id="history-heading">Previous analyses</h2>
-            </div>
-            <form
-              className="history-search"
-              onSubmit={(event) => {
-                event.preventDefault();
-                loadHistory(historyQuery);
-              }}
-            >
-              <input
-                type="search"
-                value={historyQuery}
-                onChange={(event) => setHistoryQuery(event.target.value)}
-                placeholder="Search scenarios or recommendations"
-                aria-label="Search previous analyses"
-              />
-              <button type="submit" disabled={historyStatus === "loading"}>
-                Search
-              </button>
-              <button
-                type="button"
-                className="history-refresh"
-                onClick={() => loadHistory(historyQuery)}
-                disabled={historyStatus === "loading"}
-              >
-                Refresh
-              </button>
-            </form>
-          </div>
-
-          {historyStatus === "loading" ? (
-            <p className="history-message">Loading previous analyses…</p>
-          ) : historyStatus === "error" ? (
-            <p className="history-message history-message--error">{historyError}</p>
-          ) : history.length === 0 ? (
-            <p className="history-message">
-              No analyses yet. Run a scenario to create the first one.
-            </p>
-          ) : (
-            <div className="history-list">
-              {history.map((run) => (
-                <button
-                  type="button"
-                  key={run.run_id}
-                  className={`history-item${
-                    selectedRunId === run.run_id ? " history-item--active" : ""
-                  }`}
-                  onClick={() => openHistoryRun(run.run_id)}
-                >
-                  <span className="history-item-top">
-                    <span className="history-run-id">{run.run_id}</span>
-                    <time dateTime={run.created_at}>
-                      {formatTimestamp(run.created_at)}
-                    </time>
-                  </span>
-                  <span className="history-scenario">
-                    {shorten(run.scenario, 160)}
-                  </span>
-                  <span className="history-recommendation">
-                    {shorten(run.recommendation, 140)}
-                  </span>
-                  <span className="history-meta">
-                    <span>{run.agent_count} agents</span>
-                    <span>{run.model}</span>
-                    {run.duration_ms ? (
-                      <span>{(run.duration_ms / 1000).toFixed(1)}s</span>
-                    ) : null}
-                    {run.memory_used?.length ? (
-                      <span>{run.memory_used.length} memory link
-                        {run.memory_used.length === 1 ? "" : "s"}</span>
-                    ) : null}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="agent-roster" aria-labelledby="agents-heading">
-          <div className="roster-header">
-            <div>
-              <span className="step-label">THE REVIEW TEAM</span>
-              <h2 id="agents-heading">Five agents. One decision.</h2>
-            </div>
-            <span className="roster-caption">Powered by local Ollama</span>
-          </div>
-          {agents.length === 5 ? (
-            <div className="roster-grid">
-              {agents.map((agent, index) => (
-                <article className="roster-card" key={agent.id}>
-                  <span className="roster-number">0{index + 1}</span>
-                  <h3>{agent.name}</h3>
-                  <p>{agent.focus}</p>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="roster-message">
-              {backendStatus === "offline"
-                ? "The analyst team could not be loaded. Check the backend connection."
-                : "Loading the analyst team..."}
-            </p>
-          )}
-        </section>
+        )}
 
         <footer className="footer">
           <span>AI Agent Coordination &amp; Decision Engine</span>
           <span>Decision support only. Verify critical assumptions.</span>
         </footer>
       </main>
+    </div>
+  );
+}
+
+function AgentsPage({ agents, backendStatus }) {
+  const [selected, setSelected] = useState("planning");
+  const fallbackAgents = [
+    { id: "planning", name: "Planning Agent", focus: "Clarifies the objective, constraints, and work plan" },
+    { id: "research", name: "Research Agent", focus: "Organizes evidence, unknowns, and information to verify" },
+    { id: "analysis", name: "Analysis Agent", focus: "Compares options, trade-offs, and material risks" },
+    { id: "decision", name: "Decision Agent", focus: "Selects a recommendation and defines decision conditions" },
+    { id: "response", name: "Response Generation Agent", focus: "Turns the decision and supporting work into a clear brief" },
+  ];
+  const list = agents.length === 5 ? agents : fallbackAgents;
+  const active = list.find((agent) => agent.id === selected) || list[0];
+  const detail = AGENT_DETAILS[active.id] || {};
+
+  return (
+    <div className="agents-page">
+      <section className="intro intro-with-actions">
+        <div>
+          <div className="eyebrow">
+            <span className="eyebrow-line" />
+            AGENT COORDINATION
+          </div>
+          <h1>
+            Meet the
+            <br />
+            <span>review team.</span>
+          </h1>
+          <p>
+            Five specialized agents work in a fixed workflow. Each one has a clear
+            responsibility, a defined input, and a structured output — so the final
+            recommendation is traceable.
+          </p>
+        </div>
+        <div className="intro-side-card">
+          <span className="step-label">WORKFLOW</span>
+          <strong>Parallel review, then decision</strong>
+          <p>
+            Planning, Research, and Analysis run first. Decision synthesizes them.
+            Response writes the final brief.
+          </p>
+        </div>
+      </section>
+
+      <div className="agents-layout">
+        <div className="agents-list" aria-label="Agents">
+          {list.map((agent, index) => {
+            const meta = AGENT_DETAILS[agent.id] || {};
+            return (
+              <button
+                key={agent.id}
+                type="button"
+                className={`agent-list-item${active.id === agent.id ? " is-active" : ""}`}
+                onClick={() => setSelected(agent.id)}
+                aria-pressed={active.id === agent.id}
+              >
+                <span className="agent-list-step">{meta.step || `0${index + 1}`}</span>
+                <span className="agent-list-body">
+                  <span className="agent-list-name">{agent.name}</span>
+                  <span className="agent-list-focus">{agent.focus}</span>
+                </span>
+              </button>
+            );
+          })}
+          {backendStatus === "offline" && agents.length !== 5 && (
+            <p className="agents-offline-note">
+              Showing default agent roles. Connect the backend to load live configuration.
+            </p>
+          )}
+        </div>
+
+        <article className="agent-detail-card">
+          <div className="agent-detail-head">
+            <div>
+              <span className="step-label">AGENT {detail.step || ""}</span>
+              <h2>{active.name}</h2>
+              <p className="agent-detail-focus">{active.focus}</p>
+            </div>
+            <span className="agent-detail-badge">
+              {active.id === "decision" || active.id === "response"
+                ? "Sequential"
+                : "Parallel stage"}
+            </span>
+          </div>
+
+          <p className="agent-detail-note">{detail.note}</p>
+
+          <div className="agent-detail-grid">
+            <div className="agent-detail-block">
+              <h3>Receives</h3>
+              <ul>
+                {(detail.receives || []).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="agent-detail-block">
+              <h3>Produces</h3>
+              <ul className="agent-detail-tags">
+                {(detail.produces || []).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div className="agent-flow">
+            <span className="step-label">WORKFLOW POSITION</span>
+            <div className="agent-flow-track" aria-label="Workflow position">
+              {list.map((agent, index) => {
+                const meta = AGENT_DETAILS[agent.id] || {};
+                const state =
+                  agent.id === active.id
+                    ? "current"
+                    : index < list.findIndex((a) => a.id === active.id)
+                      ? "done"
+                      : "next";
+                return (
+                  <div key={agent.id} className={`agent-flow-node is-${state}`}>
+                    <span className="agent-flow-dot" aria-hidden="true" />
+                    <span className="agent-flow-label">{meta.label || agent.name}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </article>
+      </div>
     </div>
   );
 }

@@ -62,7 +62,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
 
   return (
     <div className="app">
-      <header className="topbar">
+      <header className="topbar topbar-nav">
         <a className="brand" href="#" aria-label="Decision Engine home">
           <span className="brand-mark" aria-hidden="true">D</span>
           <span className="brand-name">
@@ -70,8 +70,15 @@ function AdminDashboard({ token, currentUser, onLogout }) {
             <span>Administrator workspace</span>
           </span>
         </a>
+        <nav className="app-nav" aria-label="Primary">
+          <span className="app-nav-link is-active" aria-current="page">
+            Reviews
+          </span>
+        </nav>
         <div className="topbar-actions">
-          <span className="signed-in-user">{currentUser.username}</span>
+          <span className="signed-in-user" title={currentUser.username}>
+            {currentUser.username}
+          </span>
           <button className="logout-button" type="button" onClick={onLogout}>
             Sign out
           </button>

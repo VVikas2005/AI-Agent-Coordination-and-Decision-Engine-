@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
 
+function cleanText(text) {
+  return String(text || "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*/g, "")
+    .replace(/__/g, "")
+    .trim();
+}
+
 function AdminDashboard({ token, currentUser, onLogout }) {
   const [reviews, setReviews] = useState([]);
   const [recommendations, setRecommendations] = useState({});
@@ -131,7 +142,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                 </div>
                 <div className="review-draft">
                   <strong>AI draft - {review.model}</strong>
-                  <p>{review.draft_recommendation}</p>
+                  <p>{cleanText(review.draft_recommendation)}</p>
                 </div>
                 <details className="review-agents">
                   <summary>View all agent analysis</summary>
@@ -139,7 +150,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                     {review.agents.map((agent) => (
                       <article key={agent.id}>
                         <strong>{agent.name}</strong>
-                        <p>{agent.analysis}</p>
+                        <p>{cleanText(agent.analysis)}</p>
                       </article>
                     ))}
                   </div>

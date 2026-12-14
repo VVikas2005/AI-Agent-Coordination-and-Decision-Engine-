@@ -78,8 +78,19 @@ function formatTimestamp(value) {
       });
 }
 
+function cleanText(text) {
+  return String(text || "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*/g, "")
+    .replace(/__/g, "")
+    .trim();
+}
+
 function shorten(text, limit = 150) {
-  const value = String(text || "").replace(/\s+/g, " ").trim();
+  const value = cleanText(text).replace(/\s+/g, " ").trim();
   return value.length <= limit ? value : `${value.slice(0, limit - 1).trim()}…`;
 }
 
@@ -541,7 +552,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   <div className="analysis-result">
                     <article className="recommendation-card">
                       <span className="result-label">FINAL RECOMMENDATION</span>
-                      <p>{result.recommendation}</p>
+                      <p>{cleanText(result.recommendation)}</p>
                       {result.run_id && (
                         <p className="run-reference">
                           Saved to MongoDB &middot; {result.run_id}
@@ -624,7 +635,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                                       <p>{agent.focus}</p>
                                     </div>
                                   </div>
-                                  <p className="agent-analysis">{agent.analysis}</p>
+                                  <p className="agent-analysis">{cleanText(agent.analysis)}</p>
                                 </article>
                               );
                             })}

@@ -82,6 +82,17 @@ def _strip_formatting(text: str) -> str:
     return re.sub(r"[*_`~#>]+", "", text or "").strip(" \t\r\n-\u2013\u2014")
 
 
+def _clean_markdown(text: str) -> str:
+    """Remove common markdown markers while keeping the text readable."""
+    cleaned = str(text or "")
+    cleaned = re.sub(r"\*\*(.+?)\*\*", r"\1", cleaned)
+    cleaned = re.sub(r"__(.+?)__", r"\1", cleaned)
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    cleaned = re.sub(r"(?m)^#{1,6}\s+", "", cleaned)
+    cleaned = cleaned.replace("**", "").replace("__", "")
+    return cleaned.strip()
+
+
 def _usable_reason(text: str) -> str:
     cleaned = _strip_formatting(text)
     return cleaned if re.search(r"[A-Za-z0-9]", cleaned) else ""
@@ -145,7 +156,7 @@ async def _run_agent(
         id=role.id,
         name=role.name,
         focus=role.focus,
-        analysis=analysis,
+        analysis=_clean_markdown(analysis),
     )
 
 

@@ -72,6 +72,7 @@ async def analyze_scenario_route(
         relevant_runs = scenario_runs.find_relevant_runs(
             request.scenario,
             limit=3,
+            user_id=user["id"],
         )
     except StorageError as error:
         logger.warning("Long-term memory lookup failed: %s", error)
@@ -109,6 +110,8 @@ async def analyze_scenario_route(
             analysis,
             duration_ms=duration_ms,
             memory_used=memory_used,
+            user_id=user["id"],
+            username=user["username"],
         )
     except StorageError as error:
         logger.exception("Could not save the scenario run to MongoDB")
@@ -181,12 +184,14 @@ def list_scenario_runs_route(
     limit: int = Query(default=20, ge=1, le=100),
     skip: int = Query(default=0, ge=0),
     q: str | None = Query(default=None, max_length=200),
+    user: dict[str, str] = Depends(get_current_user),
 ) -> list[ScenarioRunSummary]:
     try:
         documents = scenario_runs.list_scenario_runs(
             limit=limit,
             skip=skip,
             query=q,
+            user_id=user["id"],
         )
     except StorageError as error:
         raise HTTPException(
@@ -197,9 +202,11 @@ def list_scenario_runs_route(
 
 
 @router.get("/runs/stats")
-def scenario_run_stats() -> dict[str, int]:
+def scenario_run_stats(
+    user: dict[str, str] = Depends(get_current_user),
+) -> dict[str, int]:
     try:
-        return {"total_runs": scenario_runs.count_scenario_runs()}
+        return {"total_runs": scenario_runs.count_scenario_runs(user_id=user["id"])}
     except StorageError as error:
         raise HTTPException(
             status_code=503,
@@ -208,9 +215,12 @@ def scenario_run_stats() -> dict[str, int]:
 
 
 @router.get("/runs/{run_id}", response_model=ScenarioRunDetail)
-def get_scenario_run_route(run_id: str) -> ScenarioRunDetail:
+def get_scenario_run_route(
+    run_id: str,
+    user: dict[str, str] = Depends(get_current_user),
+) -> ScenarioRunDetail:
     try:
-        document = scenario_runs.get_scenario_run(run_id)
+        document = scenario_runs.get_scenario_run(run_id, user_id=user["id"])
     except StorageError as error:
         raise HTTPException(
             status_code=503,

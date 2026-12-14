@@ -65,6 +65,7 @@ def ensure_indexes() -> None:
         collection = get_collection(COLLECTION)
         collection.create_index([("run_id", ASCENDING)], unique=True)
         collection.create_index([("created_at", DESCENDING)])
+        collection.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
     except PyMongoError as error:
         raise StorageError(
             f"Could not initialise the '{COLLECTION}' collection: {error}"
@@ -80,6 +81,8 @@ def save_scenario_run(
     *,
     duration_ms: Optional[int] = None,
     memory_used: Optional[list[str]] = None,
+    user_id: Optional[str] = None,
+    username: Optional[str] = None,
 ) -> dict[str, Any]:
     """Persist one completed analysis and return the stored document.
 
@@ -103,6 +106,10 @@ def save_scenario_run(
         "status": "completed",
         "created_at": datetime.now(timezone.utc),
     }
+    if user_id is not None:
+        document["user_id"] = str(user_id)
+    if username:
+        document["username"] = username
     if duration_ms is not None:
         document["duration_ms"] = int(duration_ms)
 
@@ -118,20 +125,24 @@ def list_scenario_runs(
     limit: int = 20,
     skip: int = 0,
     query: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Return recent run summaries, newest first (agent outputs omitted).
 
     ``query`` filters scenarios and recommendations by case-insensitive text.
     """
     filters: dict[str, Any] = {}
+    if user_id is not None:
+        filters["user_id"] = str(user_id)
     if query and query.strip():
         pattern = re.escape(query.strip())
-        filters = {
+        text_filter = {
             "$or": [
                 {"scenario": {"$regex": pattern, "$options": "i"}},
                 {"recommendation": {"$regex": pattern, "$options": "i"}},
             ]
         }
+        filters = {"$and": [filters, text_filter]} if filters else text_filter
     try:
         cursor = (
             get_collection(COLLECTION)
@@ -150,6 +161,7 @@ def find_relevant_runs(
     limit: int = 3,
     candidates: int = 100,
     min_score: int = 2,
+    user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Find past runs with keyword overlap against ``scenario``.
 
@@ -157,10 +169,13 @@ def find_relevant_runs(
     shared meaningful words, and only runs meeting ``min_score`` are returned.
     Results keep the input order for equal scores (newest first).
     """
+    filters: dict[str, Any] = {}
+    if user_id is not None:
+        filters["user_id"] = str(user_id)
     try:
         cursor = (
             get_collection(COLLECTION)
-            .find({}, MEMORY_PROJECTION)
+            .find(filters, MEMORY_PROJECTION)
             .sort("created_at", DESCENDING)
             .limit(max(candidates, 1))
         )
@@ -180,17 +195,26 @@ def find_relevant_runs(
 
 
 
-def get_scenario_run(run_id: str) -> Optional[dict[str, Any]]:
+def get_scenario_run(
+    run_id: str,
+    user_id: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
     """Return one stored run including every agent output, or ``None``."""
+    filters: dict[str, Any] = {"run_id": run_id}
+    if user_id is not None:
+        filters["user_id"] = str(user_id)
     try:
-        return get_collection(COLLECTION).find_one({"run_id": run_id}, NO_ID)
+        return get_collection(COLLECTION).find_one(filters, NO_ID)
     except PyMongoError as error:
         raise StorageError(f"Could not load scenario run: {error}") from error
 
 
-def count_scenario_runs() -> int:
+def count_scenario_runs(user_id: Optional[str] = None) -> int:
     """Total number of stored scenario runs."""
+    filters: dict[str, Any] = {}
+    if user_id is not None:
+        filters["user_id"] = str(user_id)
     try:
-        return get_collection(COLLECTION).count_documents({})
+        return get_collection(COLLECTION).count_documents(filters)
     except PyMongoError as error:
         raise StorageError(f"Could not count scenario runs: {error}") from error

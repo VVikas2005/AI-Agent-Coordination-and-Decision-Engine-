@@ -4,6 +4,8 @@ import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
 import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
+import TemplateFields from "./ScenarioTemplates";
+import { SCENARIO_TEMPLATES } from "./templateCatalog";
 import { apiRequest } from "./api";
 
 const AGENT_DETAILS = {
@@ -246,6 +248,8 @@ function App() {
 function UserWorkspace({ token, currentUser, onLogout }) {
   const [activePage, setActivePage] = useState("workspace");
   const [scenario, setScenario] = useState("");
+  const [templateId, setTemplateId] = useState("");
+  const [templateValues, setTemplateValues] = useState({});
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
   const [showAllAgents, setShowAllAgents] = useState(false);
@@ -339,6 +343,25 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     } finally {
       setFeedbackBusy(false);
     }
+  }
+
+  const selectedTemplate =
+    SCENARIO_TEMPLATES.find((template) => template.id === templateId) || null;
+
+  function chooseTemplate(id) {
+    setTemplateId(id);
+    setTemplateValues({});
+    setScenario("");
+    setResult(null);
+    setSelectedRunId(null);
+    setError("");
+  }
+
+  function buildFromTemplate(text) {
+    setScenario(text);
+    setResult(null);
+    setSelectedRunId(null);
+    setError("");
   }
 
   useEffect(() => {
@@ -505,9 +528,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   <span>from every angle.</span>
                 </h1>
                 <p>
-                  Describe the decision in front of you. Planning, research,
-                  analysis, decision, and response generation build on one another
-                  to create a clear decision brief.
+                  Describe the decision in your own words, or start from a guided
+                  template. Planning, research, analysis, decision, and response
+                  generation build on one another to create a clear decision brief.
                 </p>
               </div>
               <div className="intro-side-card">
@@ -539,11 +562,53 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   </span>
                 </div>
                 <p className="panel-description">
-                  Include the goal, constraints, timeline, and any important
+                  Start from a template for guided input, or write the scenario
+                  yourself. Include the goal, constraints, timeline, and
                   stakeholders.
                 </p>
 
                 <form onSubmit={handleSubmit}>
+                  <div className="template-picker">
+                    <span className="template-picker-label">
+                      START FROM A TEMPLATE
+                    </span>
+                    <div className="template-chips">
+                      <button
+                        type="button"
+                        className={`template-chip${!templateId ? " is-active" : ""}`}
+                        onClick={() => chooseTemplate("")}
+                        disabled={isAnalyzing}
+                      >
+                        Free text
+                      </button>
+                      {SCENARIO_TEMPLATES.map((template) => (
+                        <button
+                          key={template.id}
+                          type="button"
+                          className={`template-chip${
+                            templateId === template.id ? " is-active" : ""
+                          }`}
+                          onClick={() => chooseTemplate(template.id)}
+                          disabled={isAnalyzing}
+                          title={template.hint}
+                        >
+                          {template.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {selectedTemplate && (
+                    <TemplateFields
+                      key={selectedTemplate.id}
+                      template={selectedTemplate}
+                      values={templateValues}
+                      onChange={setTemplateValues}
+                      onBuild={buildFromTemplate}
+                      disabled={isAnalyzing}
+                    />
+                  )}
+
                   <label className="field-label" htmlFor="scenario">
                     Scenario details
                   </label>
@@ -564,7 +629,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     required
                   />
                   <div className="input-meta">
-                    <span>Be specific. The agents will flag missing information.</span>
+                    <span>
+                      {selectedTemplate
+                        ? "Built from your template answers — edit freely."
+                        : "Be specific. The agents will flag missing information."}
+                    </span>
                     <span>{scenario.length}/4000</span>
                   </div>
                   <button

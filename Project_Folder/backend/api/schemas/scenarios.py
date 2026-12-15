@@ -33,10 +33,7 @@ class ScenarioAnalysisResponse(BaseModel):
     agents: list[AgentAnalysisResponse]
     requires_approval: bool
     approval_reason: str | None
-<<<<<<< HEAD
-=======
     run_id: str | None = None
->>>>>>> Memory-&-Database-Developer
 
 
 class ScenarioSubmissionResponse(BaseModel):
@@ -47,10 +44,7 @@ class ScenarioSubmissionResponse(BaseModel):
     recommendation: str | None
     agents: list[AgentAnalysisResponse]
     approval_reason: str | None
-<<<<<<< HEAD
-=======
     run_id: str | None = None
->>>>>>> Memory-&-Database-Developer
 
 
 class AdminReviewItem(BaseModel):

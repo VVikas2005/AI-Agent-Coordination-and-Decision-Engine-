@@ -1,17 +1,11 @@
-<<<<<<< HEAD
-=======
 import asyncio
 import logging
->>>>>>> Memory-&-Database-Developer
 from datetime import datetime, timezone
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 from pymongo.database import Database
-<<<<<<< HEAD
-=======
 from pymongo.errors import PyMongoError
->>>>>>> Memory-&-Database-Developer
 from starlette.concurrency import run_in_threadpool
 
 from backend.agents.roles import AGENT_ROLES
@@ -28,12 +22,6 @@ from backend.llm.ollama_client import (
     OllamaResponseError,
     OllamaUnavailable,
 )
-<<<<<<< HEAD
-from backend.workflow.scenario_analysis import analyze_scenario
-
-router = APIRouter(prefix="/api")
-ollama_client = OllamaClient()
-=======
 from backend.scenario_cache import (
     get_shared_answer,
     is_shareable_scenario,
@@ -48,7 +36,6 @@ from database.repository import trace, workflowruns
 router = APIRouter(prefix="/api")
 ollama_client = OllamaClient()
 logger = logging.getLogger(__name__)
->>>>>>> Memory-&-Database-Developer
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
@@ -62,10 +49,7 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         recommendation=review["final_recommendation"] if approved else None,
         agents=review["agents"] if show_agent_outputs else [],
         approval_reason=review["approval_reason"],
-<<<<<<< HEAD
-=======
         run_id=review.get("run_id"),
->>>>>>> Memory-&-Database-Developer
     )
 
 
@@ -86,10 +70,6 @@ async def analyze_scenario_route(
     database: Database = Depends(get_database),
     user: dict[str, str] = Depends(get_current_user),
 ) -> ScenarioSubmissionResponse:
-<<<<<<< HEAD
-    try:
-        analysis = await analyze_scenario(request.scenario, ollama_client)
-=======
     scenario_key = scenario_cache_key(request.scenario, ollama_client.model)
     reviews = database["scenario_reviews"]
     existing_review = await run_in_threadpool(
@@ -153,7 +133,6 @@ async def analyze_scenario_route(
             customer_id=None if shareable else user["id"],
         )
         analysis = await analyze_scenario(request.scenario, ollama_client, memory)
->>>>>>> Memory-&-Database-Developer
     except OllamaUnavailable as error:
         raise HTTPException(
             status_code=503,
@@ -190,20 +169,15 @@ async def analyze_scenario_route(
         "agents": [agent.model_dump() for agent in analysis.agents],
         "status": review_status,
         "approval_reason": analysis.approval_reason,
-<<<<<<< HEAD
-=======
         "run_id": analysis.run_id,
         "scenario_key": scenario_key,
         "cache_candidate": shareable and memory.mongo_context_available,
->>>>>>> Memory-&-Database-Developer
         "created_at": datetime.now(timezone.utc),
     }
     insert_result = await run_in_threadpool(
         database["scenario_reviews"].insert_one,
         review_document,
     )
-<<<<<<< HEAD
-=======
     if (
         review_status == "approved"
         and review_document["cache_candidate"]
@@ -223,7 +197,6 @@ async def analyze_scenario_route(
                 "Shared scenario cache write failed (%s)",
                 type(error).__name__,
             )
->>>>>>> Memory-&-Database-Developer
     return ScenarioSubmissionResponse(
         id=str(insert_result.inserted_id),
         status=review_status,
@@ -232,11 +205,6 @@ async def analyze_scenario_route(
         recommendation=final_recommendation,
         agents=[] if analysis.requires_approval else analysis.agents,
         approval_reason=analysis.approval_reason,
-<<<<<<< HEAD
-    )
-
-
-=======
         run_id=analysis.run_id,
     )
 
@@ -257,7 +225,6 @@ async def get_run(
     return {"run": run, "trace": steps}
 
 
->>>>>>> Memory-&-Database-Developer
 @router.get(
     "/scenarios/{scenario_id}",
     response_model=ScenarioSubmissionResponse,

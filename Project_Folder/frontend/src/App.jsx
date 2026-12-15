@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./App.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
+import BriefExport from "./BriefExport";
 import EvidencePanel from "./EvidencePanel";
 import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
@@ -741,6 +742,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     </article>
 
                     <EvidencePanel evidence={result.evidence} />
+
+                    {result.run_id || result.id ? (
+                      <BriefExport result={result} />
+                    ) : null}
 
                     {result.run_id && (
                       <div className="feedback-card">

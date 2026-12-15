@@ -1945,3 +1945,284 @@
     width: 100%;
   }
 }
+
+/* --- quality dashboard --- */
+.quality-page {
+  display: grid;
+  gap: 24px;
+}
+.quality-state {
+  padding: 48px 24px;
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  color: #6a7a73;
+  background: #fff;
+  text-align: center;
+  font-size: 13px;
+}
+.quality-state--error {
+  color: #9a5a48;
+  border-color: #eadbcf;
+  background: #fdf7f4;
+}
+.quality-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.quality-summary-card {
+  padding: 20px;
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+.quality-summary-card strong {
+  display: block;
+  margin: 10px 0 6px;
+  color: #1f342b;
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+.quality-summary-card > span:last-child {
+  display: block;
+  color: #73827b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.quality-dials {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+.quality-dial {
+  --quality-tone: #4f9376;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+.quality-dial--mint {
+  --quality-tone: #5aa988;
+}
+.quality-dial--amber {
+  --quality-tone: #c29449;
+}
+.quality-dial--rose {
+  --quality-tone: #c07a66;
+}
+.quality-dial--slate {
+  --quality-tone: #84968d;
+}
+.quality-dial-visual {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  flex: 0 0 auto;
+}
+.quality-dial-visual svg {
+  width: 92px;
+  height: 92px;
+  transform: rotate(-90deg);
+}
+.quality-dial-track,
+.quality-dial-value {
+  fill: none;
+  stroke-width: 7;
+}
+.quality-dial-track {
+  stroke: #e8eeea;
+}
+.quality-dial-value {
+  stroke: var(--quality-tone);
+  stroke-linecap: round;
+}
+.quality-dial-visual strong {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #1f342b;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.quality-dial-copy h3 {
+  margin: 8px 0 6px;
+  color: #223a30;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.quality-dial-copy p {
+  margin: 0;
+  color: #6f7f78;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.quality-breakdowns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+.quality-breakdown-card {
+  padding: 20px;
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+.quality-breakdown-head h3 {
+  margin: 8px 0 18px;
+  color: #223a30;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.quality-bars {
+  display: grid;
+  gap: 14px;
+}
+.quality-bar-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+  color: #5f7168;
+  font-size: 11px;
+}
+.quality-bar-label strong {
+  color: #1f342b;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.quality-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #edf1ee;
+  overflow: hidden;
+}
+.quality-bar-fill {
+  --bar-tone: #4f9376;
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bar-tone);
+}
+.quality-bar-fill--green {
+  --bar-tone: #4f9376;
+}
+.quality-bar-fill--mint {
+  --bar-tone: #6fb99a;
+}
+.quality-bar-fill--amber {
+  --bar-tone: #c29449;
+}
+.quality-bar-fill--rose {
+  --bar-tone: #c07a66;
+}
+.quality-bar-fill--slate {
+  --bar-tone: #9aa9a2;
+}
+
+.quality-notes {
+  padding: 22px 24px;
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+.quality-notes-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.quality-notes-head h3 {
+  margin: 8px 0 0;
+  color: #223a30;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.quality-empty {
+  margin: 0;
+  color: #7a8a83;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.quality-note-list {
+  display: grid;
+  gap: 10px;
+}
+.quality-note {
+  padding: 14px 16px;
+  border: 1px solid #e8eeea;
+  border-radius: 10px;
+  background: #fbfdfb;
+}
+.quality-note-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.quality-note-run {
+  color: #3f5d50;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+.quality-note-tags {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.quality-note-tags span {
+  padding: 4px 8px;
+  border: 1px solid #dde7e0;
+  border-radius: 999px;
+  color: #5f7168;
+  background: #fff;
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: capitalize;
+}
+.quality-note-tags span.good {
+  color: #2f6e55;
+  border-color: #cfe2d5;
+  background: #f1f8f4;
+}
+.quality-note-tags span.bad {
+  color: #8a5a3d;
+  border-color: #eadbcf;
+  background: #fbf6f2;
+}
+.quality-note p {
+  margin: 10px 0 0;
+  color: #51635a;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.quality-disclaimer {
+  margin: 0;
+  color: #8a9891;
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media (max-width: 900px) {
+  .quality-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .quality-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .quality-dial-visual,
+  .quality-dial-visual svg {
+    width: 76px;
+    height: 76px;
+  }
+}

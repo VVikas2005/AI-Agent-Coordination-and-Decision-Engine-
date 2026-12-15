@@ -3,6 +3,7 @@ import "./App.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
 import LandingPage from "./LandingPage";
+import QualityDashboard from "./QualityDashboard";
 import { apiRequest } from "./api";
 
 const AGENT_DETAILS = {
@@ -97,11 +98,6 @@ function shorten(text, limit = 150) {
 function wordCount(text) {
   const value = cleanText(text).trim();
   return value ? value.split(/\s+/).length : 0;
-}
-
-function formatDuration(ms) {
-  if (!ms || Number.isNaN(Number(ms))) return "—";
-  return `${(Number(ms) / 1000).toFixed(1)}s`;
 }
 
 function MiniBarChart({ items, ariaLabel, color = "#4f9376" }) {
@@ -266,6 +262,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [feedbackNote, setFeedbackNote] = useState("");
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState("");
+  const [quality, setQuality] = useState(null);
+  const [qualityStatus, setQualityStatus] = useState("loading");
+  const [qualityError, setQualityError] = useState("");
   const pendingScenarioId =
     result?.status === "pending_review" ? result.id : null;
 
@@ -283,6 +282,19 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     } catch (loadError) {
       setHistoryStatus("error");
       setHistoryError(errorMessage(loadError));
+    }
+  }
+
+  async function loadQuality() {
+    setQualityStatus("loading");
+    setQualityError("");
+    try {
+      const stats = await apiRequest("/api/runs/quality", token);
+      setQuality(stats);
+      setQualityStatus("ready");
+    } catch (loadError) {
+      setQualityError(errorMessage(loadError));
+      setQualityStatus("error");
     }
   }
 
@@ -336,6 +348,15 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (activePage !== "quality") return undefined;
+    const timer = window.setTimeout(() => {
+      void loadQuality();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePage]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -425,6 +446,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     { id: "workspace", label: "Workspace" },
     { id: "agents", label: "Agents" },
     { id: "history", label: "History" },
+    { id: "quality", label: "Quality" },
   ];
 
   return (
@@ -972,6 +994,16 @@ function UserWorkspace({ token, currentUser, onLogout }) {
               </div>
             )}
           </section>
+        )}
+
+        {activePage === "quality" && (
+          <QualityDashboard
+            data={quality}
+            status={qualityStatus}
+            error={qualityError}
+            onRefresh={() => loadQuality()}
+            onOpenHistory={() => setActivePage("history")}
+          />
         )}
 
         <footer className="footer">

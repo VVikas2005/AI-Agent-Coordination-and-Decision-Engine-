@@ -24,6 +24,7 @@ from backend.llm.ollama_client import (
     OllamaResponseError,
     OllamaUnavailable,
 )
+from backend.quality import combine_quality
 from backend.workflow.scenario_analysis import analyze_scenario
 from db.mongo import StorageError
 from db.repository import scenario_runs
@@ -213,6 +214,34 @@ def scenario_run_stats(
             status_code=503,
             detail=f"MongoDB is unavailable: {error}",
         ) from error
+
+
+@router.get("/runs/quality")
+def scenario_run_quality(
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> dict[str, object]:
+    """Quality indicators from the signed-in user's feedback and reviews."""
+    try:
+        run_stats = scenario_runs.get_quality_stats(user_id=user["id"])
+        reviews = list(
+            database["scenario_reviews"].find(
+                {"user_id": user["id"]},
+                {
+                    "_id": 0,
+                    "status": 1,
+                    "approval_reason": 1,
+                    "review_action": 1,
+                    "created_at": 1,
+                },
+            )
+        )
+    except StorageError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=f"MongoDB is unavailable: {error}",
+        ) from error
+    return combine_quality(run_stats, reviews)
 
 
 @router.get("/runs/{run_id}", response_model=ScenarioRunDetail)

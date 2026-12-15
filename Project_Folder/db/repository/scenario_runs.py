@@ -245,3 +245,115 @@ def set_run_feedback(
     if result.matched_count == 0:
         return None
     return get_scenario_run(run_id, user_id=user_id)
+
+
+def _percent(part: int, total: int) -> Optional[float]:
+    return round((part / total) * 100, 1) if total else None
+
+
+def get_quality_stats(user_id: Optional[str] = None) -> dict[str, Any]:
+    """Aggregate user feedback and timing data from stored runs.
+
+    Admin review decisions live in a separate collection, so the API route
+    combines these run stats with review stats.
+    """
+    filters: dict[str, Any] = {}
+    if user_id is not None:
+        filters["user_id"] = str(user_id)
+    projection = {
+        "_id": 0,
+        "run_id": 1,
+        "duration_ms": 1,
+        "memory_used": 1,
+        "feedback": 1,
+    }
+    try:
+        documents = list(get_collection(COLLECTION).find(filters, projection))
+    except PyMongoError as error:
+        raise StorageError(f"Could not build quality stats: {error}") from error
+
+    total_runs = len(documents)
+    helpful = 0
+    not_helpful = 0
+    feedback_given = 0
+    worked = 0
+    partial = 0
+    did_not_work = 0
+    outcome_given = 0
+    durations: list[int] = []
+    memory_runs = 0
+    recent_feedback: list[dict[str, Any]] = []
+
+    for document in documents:
+        feedback = document.get("feedback") or {}
+        if not isinstance(feedback, dict):
+            feedback = {}
+        is_helpful = feedback.get("helpful")
+        outcome = feedback.get("outcome")
+        note = str(feedback.get("note") or "").strip()
+        if is_helpful is not None or outcome or note:
+            feedback_given += 1
+        if is_helpful is True:
+            helpful += 1
+        elif is_helpful is False:
+            not_helpful += 1
+        if outcome == "worked":
+            worked += 1
+        elif outcome == "partial":
+            partial += 1
+        elif outcome == "did_not_work":
+            did_not_work += 1
+        if outcome:
+            outcome_given += 1
+        if note or is_helpful is not None or outcome:
+            recent_feedback.append(
+                {
+                    "run_id": document.get("run_id", ""),
+                    "helpful": is_helpful if isinstance(is_helpful, bool) else None,
+                    "outcome": outcome,
+                    "note": note,
+                    "updated_at": feedback.get("updated_at"),
+                }
+            )
+        duration = document.get("duration_ms")
+        if isinstance(duration, (int, float)) and duration > 0:
+            durations.append(int(duration))
+        if document.get("memory_used"):
+            memory_runs += 1
+
+    def _sort_time(value: Any) -> datetime:
+        """Normalize stored timestamps to naive UTC for safe comparisons."""
+        if not isinstance(value, datetime):
+            return datetime.min
+        if value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+    recent_feedback.sort(
+        key=lambda item: _sort_time(item.get("updated_at")),
+        reverse=True,
+    )
+
+    return {
+        "total_runs": total_runs,
+        "average_duration_ms": (
+            round(sum(durations) / len(durations)) if durations else None
+        ),
+        "memory_used_runs": memory_runs,
+        "feedback": {
+            "with_feedback": feedback_given,
+            "without_feedback": total_runs - feedback_given,
+            "helpful": helpful,
+            "not_helpful": not_helpful,
+            "helpful_rate": _percent(helpful, helpful + not_helpful),
+            "not_helpful_rate": _percent(not_helpful, helpful + not_helpful),
+            "recent": recent_feedback[:5],
+        },
+        "outcomes": {
+            "with_outcome": outcome_given,
+            "worked": worked,
+            "partial": partial,
+            "did_not_work": did_not_work,
+            "worked_rate": _percent(worked, outcome_given),
+        },
+    }

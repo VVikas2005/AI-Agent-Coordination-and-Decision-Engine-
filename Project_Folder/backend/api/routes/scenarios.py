@@ -48,6 +48,7 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         approval_reason=review.get("approval_reason"),
         run_id=review.get("run_id"),
         memory_used=review.get("memory_used", []),
+        evidence=review.get("evidence") or {},
     )
 
 
@@ -143,6 +144,7 @@ async def analyze_scenario_route(
         "approval_reason": analysis.approval_reason,
         "run_id": stored["run_id"],
         "memory_used": memory_used,
+        "evidence": analysis.evidence.model_dump(),
         "created_at": datetime.now(timezone.utc),
     }
     insert_result = await run_in_threadpool(

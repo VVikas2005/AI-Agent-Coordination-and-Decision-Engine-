@@ -36,6 +36,7 @@ def list_pending_reviews(
             approval_reason=review["approval_reason"]
             or "Administrator review was requested.",
             created_at=review["created_at"],
+            evidence=review.get("evidence") or {},
         )
         for review in reviews
     ]

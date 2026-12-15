@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./App.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
+import EvidencePanel from "./EvidencePanel";
 import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
 import TemplateFields from "./ScenarioTemplates";
@@ -705,18 +706,21 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     </div>
                   </div>
                 ) : result?.status === "pending_review" ? (
-                  <div className="pending-state" role="status">
-                    <span className="pending-icon" aria-hidden="true">!</span>
-                    <h3>Waiting for administrator review</h3>
-                    <p>
-                      {result.approval_reason ||
-                        "This decision needs an additional review."}
-                    </p>
-                    <p className="pending-note">
-                      The recommendation will appear here after an admin approves
-                      the AI draft or publishes a manual recommendation.
-                    </p>
-                  </div>
+                  <>
+                    <div className="pending-state" role="status">
+                      <span className="pending-icon" aria-hidden="true">!</span>
+                      <h3>Waiting for administrator review</h3>
+                      <p>
+                        {result.approval_reason ||
+                          "This decision needs an additional review."}
+                      </p>
+                      <p className="pending-note">
+                        The recommendation will appear here after an admin
+                        approves the AI draft or publishes a manual recommendation.
+                      </p>
+                    </div>
+                    <EvidencePanel evidence={result.evidence} />
+                  </>
                 ) : result ? (
                   <div className="analysis-result">
                     <article className="recommendation-card">
@@ -735,6 +739,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         </p>
                       )}
                     </article>
+
+                    <EvidencePanel evidence={result.evidence} />
 
                     {result.run_id && (
                       <div className="feedback-card">

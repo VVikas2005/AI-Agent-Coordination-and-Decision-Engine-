@@ -26,6 +26,18 @@ class ScenarioAnalysisRequest(BaseModel):
         return scenario
 
 
+class DecisionEvidence(BaseModel):
+    """Human-readable support behind a recommendation.
+
+    These are extracted from the Decision Agent's labeled output, not generated
+    by a separate scoring step. Empty lists are normal for older saved runs.
+    """
+
+    facts: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+
+
 class ScenarioAnalysisResponse(BaseModel):
     scenario: str
     model: str
@@ -33,6 +45,7 @@ class ScenarioAnalysisResponse(BaseModel):
     agents: list[AgentAnalysisResponse]
     requires_approval: bool
     approval_reason: str | None
+    evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
 
 
 class RunFeedback(BaseModel):
@@ -59,6 +72,7 @@ class ScenarioRunSummary(BaseModel):
     duration_ms: int | None = None
     memory_used: list[str] = Field(default_factory=list)
     feedback: RunFeedback | None = None
+    evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
 
     @field_validator("created_at")
     @classmethod
@@ -81,6 +95,7 @@ class ScenarioSubmissionResponse(BaseModel):
     approval_reason: str | None
     run_id: str | None = None
     memory_used: list[str] = Field(default_factory=list)
+    evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
 
 
 class AdminReviewItem(BaseModel):
@@ -92,6 +107,7 @@ class AdminReviewItem(BaseModel):
     agents: list[AgentAnalysisResponse]
     approval_reason: str
     created_at: datetime
+    evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
 
 
 class ReviewActionRequest(BaseModel):

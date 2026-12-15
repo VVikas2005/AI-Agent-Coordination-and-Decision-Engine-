@@ -95,6 +95,9 @@ def save_scenario_run(
         else dict(analysis)
     )
     agents = [dict(agent) for agent in payload.get("agents", [])]
+    evidence = payload.get("evidence") or {}
+    if hasattr(evidence, "model_dump"):
+        evidence = evidence.model_dump()
     document: dict[str, Any] = {
         "run_id": _new_run_id(),
         "scenario": payload["scenario"],
@@ -102,6 +105,7 @@ def save_scenario_run(
         "recommendation": payload["recommendation"],
         "agents": agents,
         "agent_count": len(agents),
+        "evidence": dict(evidence) if isinstance(evidence, dict) else {},
         "memory_used": list(memory_used or []),
         "status": "completed",
         "created_at": datetime.now(timezone.utc),

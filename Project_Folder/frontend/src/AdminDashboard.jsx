@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import EvidencePanel from "./EvidencePanel";
 import { apiRequest } from "./api";
 
 function cleanText(text) {
@@ -144,6 +145,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                   <strong>AI draft - {review.model}</strong>
                   <p>{cleanText(review.draft_recommendation)}</p>
                 </div>
+                <EvidencePanel evidence={review.evidence} compact />
                 <details className="review-agents">
                   <summary>View all agent analysis</summary>
                   <div className="review-agent-list">

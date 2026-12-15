@@ -95,11 +95,16 @@ AGENT_ROLES: tuple[AgentRole, ...] = (
             "legal, or irreversible consequences. Otherwise set it to NO. "
             "Give a brief Review reason, or write 'None' when review is not "
             "required. "
-            "Output exactly six lines: "
+            "Output exactly nine lines: "
             "Decision (one actionable sentence), Reason (one sentence), "
             "Trigger (one verifiable condition that would change the decision), "
             "Next step (an action conditional on that trigger), "
-            "Human review (YES or NO), Review reason (one sentence or None)."
+            "Human review (YES or NO), Review reason (one sentence or None), "
+            "Facts used (up to three facts from the scenario you relied on), "
+            "Assumptions (up to three things you assumed or None), "
+            "Missing information (up to three facts to verify or None). "
+            "Separate multiple items in the last three lines with semicolons. "
+            "Facts used must come from the scenario, not from assumptions."
         ),
     ),
     AgentRole(

@@ -2402,3 +2402,115 @@
     text-align: left;
   }
 }
+
+/* --- decision evidence --- */
+.evidence-panel {
+  margin-top: 14px;
+  padding: 20px;
+  border: 1px solid #e2eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+.evidence-panel--compact {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #fbfdfb;
+}
+.evidence-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.evidence-head h3 {
+  margin: 8px 0 0;
+  color: #223a30;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+.evidence-panel--compact .evidence-head h3 {
+  font-size: 14px;
+}
+.evidence-warning {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid #e8d6b6;
+  border-radius: 999px;
+  color: #8a6529;
+  background: #fdf7ec;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.evidence-card {
+  --evidence-tone: #4f9376;
+  padding: 13px 14px;
+  border: 1px solid #e6ece8;
+  border-left: 3px solid var(--evidence-tone);
+  border-radius: 9px;
+  background: #fbfdfb;
+}
+.evidence-card--green {
+  --evidence-tone: #4f9376;
+}
+.evidence-card--amber {
+  --evidence-tone: #c29449;
+}
+.evidence-card--rose {
+  --evidence-tone: #c07a66;
+}
+.evidence-card-label {
+  display: block;
+  color: var(--evidence-tone);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.evidence-card ul {
+  margin: 9px 0 0;
+  padding: 0 0 0 16px;
+}
+.evidence-card li {
+  margin-bottom: 5px;
+  color: #465a50;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.evidence-card li:last-child {
+  margin-bottom: 0;
+}
+.evidence-card-empty {
+  margin: 9px 0 0;
+  color: #93a099;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.evidence-footnote {
+  margin: 13px 0 0;
+  color: #87938d;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.evidence-panel--empty {
+  padding: 15px 18px;
+}
+.evidence-panel--empty p {
+  margin: 8px 0 0;
+  color: #849289;
+  font-size: 11px;
+}
+@media (max-width: 900px) {
+  .evidence-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -5,6 +5,7 @@ from typing import Protocol
 from backend.agents.roles import AGENT_ROLES, AgentRole
 from backend.api.schemas.scenarios import (
     AgentAnalysisResponse,
+    DecisionEvidence,
     ScenarioAnalysisResponse,
 )
 from backend.llm.ollama_client import OllamaOutputLimitError
@@ -98,6 +99,54 @@ def _usable_reason(text: str) -> str:
     return cleaned if re.search(r"[A-Za-z0-9]", cleaned) else ""
 
 
+# Evidence lines follow the same markdown-drift-tolerant style as the review
+# lines above, e.g. "**Facts used:** stock is 3 weeks; ETA is confirmed".
+_EVIDENCE_HINT = r"(?:\s*[\(\[]\s*[^\)\]\n]*\s*[\)\]])?"
+_NONE_VALUES = frozenset({"", "none", "n/a", "na", "not applicable", "unknown"})
+
+
+def _labeled_value(label: str, text: str) -> str:
+    pattern = re.compile(
+        r"(?im)^"
+        + _MARKUP
+        + label
+        + r"\b"
+        + _EVIDENCE_HINT
+        + _MARKUP
+        + _SEPARATOR
+        + _MARKUP
+        + r"(?P<value>.*)$"
+    )
+    match = pattern.search(text or "")
+    return _clean_markdown(match.group("value")) if match else ""
+
+
+def _evidence_items(value: str, limit: int = 3) -> list[str]:
+    cleaned = _strip_formatting(value)
+    if cleaned.casefold().rstrip(". ") in _NONE_VALUES:
+        return []
+    item_start = r"^(?:[-*\u2022]|\d+[.)])\s*"
+    parts = re.split(
+        r"\s*(?:;|\||\u2022)\s*|\s+\d+[.)]\s+",
+        re.sub(item_start, "", cleaned).strip(),
+    )
+    items: list[str] = []
+    for part in parts:
+        item = re.sub(item_start, "", part).strip(" \t.,")
+        if item and item.casefold() not in _NONE_VALUES and item not in items:
+            items.append(item)
+    return items[:limit]
+
+
+def extract_evidence(decision: str) -> DecisionEvidence:
+    """Pull labeled evidence from the Decision Agent's own output."""
+    return DecisionEvidence(
+        facts=_evidence_items(_labeled_value(r"facts\s+used", decision)),
+        assumptions=_evidence_items(_labeled_value(r"assumptions", decision)),
+        missing=_evidence_items(_labeled_value(r"missing\s+information", decision)),
+    )
+
+
 def _review_assessment(decision: str) -> tuple[bool, str | None]:
     review_match = _REVIEW_LINE.search(decision)
     if review_match is None:
@@ -146,7 +195,7 @@ async def _run_agent(
         analysis = await client.chat(
             system_prompt=role.system_prompt,
             user_prompt=user_prompt,
-            num_predict=700 if role.id == "response" else 500,
+            num_predict=700 if role.id in {"response", "decision"} else 500,
         )
     except OllamaOutputLimitError as error:
         raise OllamaOutputLimitError(
@@ -182,6 +231,7 @@ async def analyze_scenario(
     requires_approval, approval_reason = _review_assessment(
         decision_result.analysis
     )
+    evidence = extract_evidence(decision_result.analysis)
     response_result = await _run_agent(
         AGENT_ROLES[4],
         scenario,
@@ -201,4 +251,5 @@ async def analyze_scenario(
         agents=agent_results,
         requires_approval=requires_approval,
         approval_reason=approval_reason,
+        evidence=evidence,
     )

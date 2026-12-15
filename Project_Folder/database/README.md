@@ -6,6 +6,14 @@ for customers, orders, payments, policies, customer history, chat history, and
 past cases. Short-term chat messages are persisted to MongoDB; workflow context
 is held in process memory with a TTL.
 
+Repeated scenario submissions from the same user reuse that user's saved
+review. A separate `scenario_answer_cache` reuses approved, generic,
+low-risk informational answers across users. It stores a model-specific hash,
+the recommendation, and agent outputs, but no originating user or raw
+scenario. Personalized, identifier-containing, and high-risk scenarios are
+not shared across users; pending reviews are never returned as approved
+answers.
+
 PostgreSQL stores workflow runs and per-agent decision traces. It is optional
 by default; set `POSTGRES_ENABLED=true` and configure `POSTGRES_DSN` or
 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, and

@@ -44,11 +44,13 @@ Open `http://localhost:5173/`. The backend API documentation is available at
 Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in the backend process environment
 to use a different local Ollama endpoint or model.
 
-Users receive recommendations immediately when the Decision Agent does not
-request review. Low confidence, missing critical facts, or potentially
-high-impact/irreversible decisions are saved for administrator review. The
-admin can approve the AI draft or publish a manual recommendation; users see
-the result only after it is published.
+Routine, low-impact, policy-compliant scenarios receive recommendations
+without administrator approval. Review is reserved for unresolved critical
+ambiguity or consequential cases, such as credible safety or medical danger,
+suspected fraud or account compromise, legal or regulatory action,
+discrimination, substantial or out-of-policy financial decisions, and
+irreversible actions. The admin can approve the AI draft or publish a manual
+recommendation; users see the result only after it is published.
 
 ## Analyst roles
 

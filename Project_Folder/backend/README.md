@@ -44,6 +44,12 @@ Set `OLLAMA_BASE_URL` to override the default `http://127.0.0.1:11434`, or set
 - `POST /api/auth/login` starts a session; send its bearer token to protected APIs.
 - `POST /api/scenarios/analyze` requires a user session. Scenarios needing
   review are withheld from the user until an admin publishes a recommendation.
+  Exact repeats reuse that user's stored result. Approved generic FAQs may be
+  reused across users; personalized or high-risk scenarios are not shared.
+- Routine, low-impact, policy-compliant scenarios are handled without review.
+  Administrator review is reserved for unresolved critical ambiguity or
+  consequential safety, fraud/security, legal, discrimination, substantial
+  financial, or irreversible decisions.
 - `GET /api/runs/{run_id}` returns that user's saved agent trace when
   PostgreSQL persistence is enabled.
 - `GET /api/admin/reviews` lists pending reviews for administrators.

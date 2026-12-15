@@ -47,6 +47,11 @@ class RunMemory:
         """The run id, only if the run was actually stored."""
         return self._id if self._postgres_ok else None
 
+    @property
+    def mongo_context_available(self) -> bool:
+        """Whether shared MongoDB context was successfully loaded for this run."""
+        return self._mongo_ok
+
     async def start(self) -> str:
         """Create the run record and return stored context for the agents."""
         global _schema_ready

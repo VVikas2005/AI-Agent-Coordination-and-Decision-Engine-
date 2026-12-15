@@ -1,9 +1,11 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 from pymongo.database import Database
+from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from backend.agents.roles import AGENT_ROLES
@@ -20,6 +22,12 @@ from backend.llm.ollama_client import (
     OllamaResponseError,
     OllamaUnavailable,
 )
+from backend.scenario_cache import (
+    get_shared_answer,
+    is_shareable_scenario,
+    scenario_cache_key,
+    store_shared_answer,
+)
 from backend.workflow.memory_bridge import RunMemory
 from backend.workflow.scenario_analysis import analyze_scenario
 from database.models import DatabaseError
@@ -27,6 +35,7 @@ from database.repository import trace, workflowruns
 
 router = APIRouter(prefix="/api")
 ollama_client = OllamaClient()
+logger = logging.getLogger(__name__)
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
@@ -61,8 +70,68 @@ async def analyze_scenario_route(
     database: Database = Depends(get_database),
     user: dict[str, str] = Depends(get_current_user),
 ) -> ScenarioSubmissionResponse:
+    scenario_key = scenario_cache_key(request.scenario, ollama_client.model)
+    reviews = database["scenario_reviews"]
+    existing_review = await run_in_threadpool(
+        reviews.find_one,
+        {"user_id": user["id"], "scenario_key": scenario_key},
+        sort=[("created_at", -1)],
+    )
+    if existing_review is None:
+        existing_review = await run_in_threadpool(
+            reviews.find_one,
+            {
+                "user_id": user["id"],
+                "scenario": request.scenario,
+                "model": ollama_client.model,
+            },
+            sort=[("created_at", -1)],
+        )
+    if existing_review is not None:
+        return _scenario_response(existing_review)
+
+    shareable = is_shareable_scenario(request.scenario)
+    if shareable:
+        try:
+            cached_answer = await run_in_threadpool(
+                get_shared_answer, database, scenario_key
+            )
+        except PyMongoError as error:
+            logger.warning(
+                "Shared scenario cache lookup failed (%s)",
+                type(error).__name__,
+            )
+            cached_answer = None
+        if cached_answer is not None:
+            cached_review = {
+                "user_id": user["id"],
+                "username": user["username"],
+                "scenario": request.scenario,
+                "model": cached_answer["model"],
+                "draft_recommendation": cached_answer["recommendation"],
+                "final_recommendation": cached_answer["recommendation"],
+                "agents": cached_answer.get("agents", []),
+                "status": "approved",
+                "approval_reason": None,
+                "run_id": None,
+                "review_action": "cache",
+                "scenario_key": scenario_key,
+                "cache_candidate": True,
+                "cache_hit": True,
+                "created_at": datetime.now(timezone.utc),
+            }
+            insert_result = await run_in_threadpool(
+                reviews.insert_one, cached_review
+            )
+            return _scenario_response(
+                {**cached_review, "_id": insert_result.inserted_id}
+            )
+
     try:
-        memory = RunMemory(request.scenario, customer_id=user["id"])
+        memory = RunMemory(
+            request.scenario,
+            customer_id=None if shareable else user["id"],
+        )
         analysis = await analyze_scenario(request.scenario, ollama_client, memory)
     except OllamaUnavailable as error:
         raise HTTPException(
@@ -101,12 +170,33 @@ async def analyze_scenario_route(
         "status": review_status,
         "approval_reason": analysis.approval_reason,
         "run_id": analysis.run_id,
+        "scenario_key": scenario_key,
+        "cache_candidate": shareable and memory.mongo_context_available,
         "created_at": datetime.now(timezone.utc),
     }
     insert_result = await run_in_threadpool(
         database["scenario_reviews"].insert_one,
         review_document,
     )
+    if (
+        review_status == "approved"
+        and review_document["cache_candidate"]
+        and final_recommendation
+    ):
+        try:
+            await run_in_threadpool(
+                store_shared_answer,
+                database,
+                cache_key=scenario_key,
+                model=analysis.model,
+                recommendation=final_recommendation,
+                agents=review_document["agents"],
+            )
+        except PyMongoError as error:
+            logger.warning(
+                "Shared scenario cache write failed (%s)",
+                type(error).__name__,
+            )
     return ScenarioSubmissionResponse(
         id=str(insert_result.inserted_id),
         status=review_status,

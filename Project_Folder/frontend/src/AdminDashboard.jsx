@@ -67,6 +67,9 @@ function AdminDashboard({ token, currentUser, onLogout }) {
           ? publishError.message
           : "Unable to publish this recommendation.",
       );
+      if (publishError?.status === 409 || publishError?.status === 404) {
+        await loadReviews();
+      }
     } finally {
       setBusyReview("");
     }

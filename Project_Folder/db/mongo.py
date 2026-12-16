@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover
     pass
 
 DEFAULT_URI = "mongodb://127.0.0.1:27017"
-DEFAULT_DB_NAME = "agent_engine"
+DEFAULT_DB_NAME = "ai_decision_engine"
 
 _client: Optional[MongoClient] = None
 _lock = threading.Lock()
@@ -51,6 +51,7 @@ def get_db_name() -> str:
     return (
         os.getenv("MONGO_DB_NAME")
         or os.getenv("MONGODB_DB_NAME")
+        or os.getenv("MONGODB_DATABASE")
         or DEFAULT_DB_NAME
     )
 

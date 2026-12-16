@@ -24,7 +24,7 @@ def initialize_database(database: Database) -> None:
 
     admin_username = os.getenv("ADMIN_USERNAME", "Admin").strip()
     admin_password = os.getenv("ADMIN_PASSWORD", "Admin@123")
-    if not admin_username or not admin_password:
+    if not admin_username or not admin_password.strip():
         raise RuntimeError("ADMIN_USERNAME and ADMIN_PASSWORD must not be blank.")
 
     normalized_username = normalize_username(admin_username)

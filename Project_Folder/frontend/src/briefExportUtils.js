@@ -1,4 +1,5 @@
-const SECTION_LABELS = "recommendation|do now|reassess if";
+const SECTION_LABELS =
+  "recommendation|do now|reassess if|executive summary|original objective|final recommendation|decision justification|implementation roadmap|contingency plan|risks and mitigation|missing information|assumptions and limitations|human review|final conclusion";
 
 function cleanText(text) {
   return String(text || "")
@@ -49,6 +50,7 @@ function evidenceLists(result) {
   const evidence = result?.evidence || {};
   return {
     facts: evidence.facts || [],
+    constraints: evidence.constraints || [],
     assumptions: evidence.assumptions || [],
     missing: evidence.missing || [],
   };
@@ -88,6 +90,9 @@ export function buildMarkdownBrief(result) {
 
   lines.push("## Evidence", "");
   lines.push("### Facts used", formatList(evidence.facts), "");
+  if (evidence.constraints.length > 0) {
+    lines.push("### Constraints", formatList(evidence.constraints), "");
+  }
   lines.push("### Assumptions made", formatList(evidence.assumptions), "");
   lines.push("### Missing information", formatList(evidence.missing), "");
 

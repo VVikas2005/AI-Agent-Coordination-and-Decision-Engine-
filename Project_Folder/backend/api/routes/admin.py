@@ -38,6 +38,11 @@ def list_pending_reviews(
             or "Administrator review was requested.",
             created_at=review["created_at"],
             evidence=review.get("evidence") or {},
+            report=review.get("report") or {},
+            decision_outcome=review.get("decision_outcome", "final"),
+            confidence=review.get("confidence", "medium"),
+            scenario_id=review.get("scenario_id", ""),
+            execution_id=review.get("execution_id", ""),
         )
         for review in reviews
     ]
@@ -56,10 +61,10 @@ def publish_review(
     if not ObjectId.is_valid(review_id):
         raise HTTPException(status_code=404, detail="Review not found.")
 
-    review = database["scenario_reviews"].find_one(
-        {"_id": ObjectId(review_id), "status": "pending_review"}
-    )
+    review = database["scenario_reviews"].find_one({"_id": ObjectId(review_id)})
     if review is None:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    if review.get("status") != "pending_review":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This review is no longer pending.",
@@ -91,16 +96,30 @@ def publish_review(
 
     run_id = updated.get("run_id")
     if run_id:
-        # Mark run as approved so it can be used as future memory.
+        manual_rec = recommendation if action.action == "manual" else None
+        # Update stored run so history and long-term memory reflect the published decision.
         try:
-            scenario_runs.set_run_review_status(run_id, "approved")
+            scenario_runs.publish_run_review(
+                run_id,
+                review_action=action.action,
+                recommendation=manual_rec,
+            )
         except Exception:
             pass
         # Also update in the app database in case it uses a different Mongo DB.
         try:
+            run_updates: dict = {
+                "review_status": "approved",
+                "review_action": action.action,
+            }
+            if manual_rec is not None:
+                run_updates["recommendation"] = manual_rec
+                run_updates["agents"] = []
+                run_updates["agent_count"] = 0
+                run_updates["report"] = {}
             database["scenario_runs"].update_one(
                 {"run_id": run_id},
-                {"$set": {"review_status": "approved"}},
+                {"$set": run_updates},
             )
         except Exception:
             pass

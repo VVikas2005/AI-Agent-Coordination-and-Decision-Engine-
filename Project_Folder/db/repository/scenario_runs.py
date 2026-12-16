@@ -85,6 +85,9 @@ def save_scenario_run(
     user_id: Optional[str] = None,
     username: Optional[str] = None,
     review_status: str = "approved",
+    approval_reason: Optional[str] = None,
+    requires_approval: Optional[bool] = None,
+    review_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Persist one completed analysis and return the stored document.
 
@@ -100,6 +103,22 @@ def save_scenario_run(
     evidence = payload.get("evidence") or {}
     if hasattr(evidence, "model_dump"):
         evidence = evidence.model_dump()
+    report = payload.get("report") or {}
+    validation = payload.get("validation") or []
+    agent_statuses = payload.get("agent_statuses") or []
+    confidence_assessment = payload.get("confidence_assessment") or {}
+    if hasattr(confidence_assessment, "model_dump"):
+        confidence_assessment = confidence_assessment.model_dump()
+    resolved_approval_reason = (
+        approval_reason
+        if approval_reason is not None
+        else payload.get("approval_reason")
+    )
+    resolved_requires_approval = (
+        requires_approval
+        if requires_approval is not None
+        else bool(payload.get("requires_approval", review_status == "pending_review"))
+    )
     document: dict[str, Any] = {
         "run_id": _new_run_id(),
         "scenario": payload["scenario"],
@@ -108,12 +127,28 @@ def save_scenario_run(
         "agents": agents,
         "agent_count": len(agents),
         "evidence": dict(evidence) if isinstance(evidence, dict) else {},
+        "report": dict(report) if isinstance(report, dict) else {},
+        "validation": list(validation) if isinstance(validation, list) else [],
+        "agent_statuses": list(agent_statuses) if isinstance(agent_statuses, list) else [],
+        "decision_outcome": payload.get("decision_outcome", "final"),
+        "confidence": payload.get("confidence", "medium"),
+        "scenario_id": payload.get("scenario_id", ""),
+        "execution_id": payload.get("execution_id", ""),
+        "confidence_assessment": (
+            dict(confidence_assessment)
+            if isinstance(confidence_assessment, dict)
+            else {}
+        ),
         "memory_used": list(memory_used or []),
         "memory_matches": list(memory_matches or []),
         "status": "completed",
         "review_status": review_status,
+        "approval_reason": resolved_approval_reason,
+        "requires_approval": resolved_requires_approval,
         "created_at": datetime.now(timezone.utc),
     }
+    if review_id is not None:
+        document["review_id"] = str(review_id)
     if user_id is not None:
         document["user_id"] = str(user_id)
     if username:
@@ -127,6 +162,31 @@ def save_scenario_run(
         raise StorageError(f"Could not save the scenario run: {error}") from error
 
     return document
+
+
+def _sanitize_run_for_user(document: dict[str, Any]) -> dict[str, Any]:
+    """Ensure pending or manually-overridden runs never expose unapproved AI drafts."""
+    doc = dict(document)
+    review_status = doc.get("review_status") or "approved"
+    is_pending = review_status == "pending_review"
+    doc["status"] = "pending_review" if is_pending else "approved"
+    if doc.get("review_id") and not doc.get("id"):
+        doc["id"] = str(doc["review_id"])
+    doc["requires_approval"] = bool(
+        doc.get("requires_approval") or is_pending or doc.get("approval_reason")
+    )
+    if is_pending:
+        doc["recommendation"] = "Waiting for administrator review."
+        if "agents" in doc:
+            doc["agents"] = []
+        if "report" in doc:
+            doc["report"] = {}
+    elif doc.get("review_action") == "manual":
+        if "agents" in doc:
+            doc["agents"] = []
+        if "report" in doc:
+            doc["report"] = {}
+    return doc
 
 
 def list_scenario_runs(
@@ -159,7 +219,7 @@ def list_scenario_runs(
             .skip(max(skip, 0))
             .limit(max(min(limit, 100), 1))
         )
-        return list(cursor)
+        return [_sanitize_run_for_user(doc) for doc in cursor]
     except PyMongoError as error:
         raise StorageError(f"Could not list scenario runs: {error}") from error
 
@@ -232,7 +292,8 @@ def get_scenario_run(
     if user_id is not None:
         filters["user_id"] = str(user_id)
     try:
-        return get_collection(COLLECTION).find_one(filters, NO_ID)
+        doc = get_collection(COLLECTION).find_one(filters, NO_ID)
+        return _sanitize_run_for_user(doc) if doc is not None else None
     except PyMongoError as error:
         raise StorageError(f"Could not load scenario run: {error}") from error
 
@@ -258,6 +319,32 @@ def set_run_review_status(run_id: str, review_status: str) -> bool:
         return result.matched_count > 0
     except PyMongoError as error:
         raise StorageError(f"Could not update run review status: {error}") from error
+
+
+def publish_run_review(
+    run_id: str,
+    *,
+    review_action: str,
+    recommendation: Optional[str] = None,
+) -> bool:
+    """Apply an administrator review decision to the stored scenario run."""
+    updates: dict[str, Any] = {
+        "review_status": "approved",
+        "review_action": review_action,
+    }
+    if review_action == "manual" and recommendation is not None:
+        updates["recommendation"] = recommendation
+        updates["agents"] = []
+        updates["agent_count"] = 0
+        updates["report"] = {}
+    try:
+        result = get_collection(COLLECTION).update_one(
+            {"run_id": run_id},
+            {"$set": updates},
+        )
+        return result.matched_count > 0
+    except PyMongoError as error:
+        raise StorageError(f"Could not publish run review: {error}") from error
 
 
 def set_run_feedback(
@@ -346,13 +433,16 @@ def get_quality_stats(user_id: Optional[str] = None) -> dict[str, Any]:
         if outcome:
             outcome_given += 1
         if note or is_helpful is not None or outcome:
+            updated_at = feedback.get("updated_at")
+            if isinstance(updated_at, datetime) and updated_at.tzinfo is None:
+                updated_at = updated_at.replace(tzinfo=timezone.utc)
             recent_feedback.append(
                 {
                     "run_id": document.get("run_id", ""),
                     "helpful": is_helpful if isinstance(is_helpful, bool) else None,
                     "outcome": outcome,
                     "note": note,
-                    "updated_at": feedback.get("updated_at"),
+                    "updated_at": updated_at,
                 }
             )
         duration = document.get("duration_ms")

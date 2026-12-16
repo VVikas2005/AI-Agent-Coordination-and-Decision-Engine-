@@ -224,12 +224,13 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
     }
 
     setIsSubmitting(true);
+    const trimmedUsername = username.trim();
     try {
       if (view === "signup") {
         await apiRequest("/api/auth/signup", null, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username: trimmedUsername, password }),
         });
         setView("login");
         setPassword("");
@@ -242,7 +243,7 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
         const session = await apiRequest("/api/auth/login", null, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username: trimmedUsername, password }),
         });
         onAuthenticated(session, remember);
       }

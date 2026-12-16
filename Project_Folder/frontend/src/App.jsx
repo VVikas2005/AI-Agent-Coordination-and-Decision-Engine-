@@ -4,6 +4,7 @@ import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
 import BriefExport from "./BriefExport";
 import EvidencePanel from "./EvidencePanel";
+import ReportDetails from "./ReportDetails";
 import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
 import TemplateFields from "./ScenarioTemplates";
@@ -15,22 +16,22 @@ const AGENT_DETAILS = {
     step: "01",
     label: "Planning",
     receives: ["The scenario you submit"],
-    produces: ["Objective", "Explicit facts", "Evaluation criteria"],
-    note: "Frames the decision without proposing a solution. Runs in parallel with Research and Analysis.",
+    produces: ["Objective", "Explicit facts", "Evaluation criteria", "Constraints"],
+    note: "Frames the decision, extracts facts and constraints, and defines evaluation criteria without proposing a solution.",
   },
   research: {
     step: "02",
     label: "Research",
-    receives: ["The scenario you submit"],
-    produces: ["Known facts", "Uncertainties", "Evidence to gather"],
-    note: "Identifies what is known, unknown, and worth verifying. Runs in parallel with Planning and Analysis.",
+    receives: ["Scenario + Planning output"],
+    produces: ["Known evidence", "Missing information", "Verification actions"],
+    note: "Separates known facts from assumptions and identifies missing information to verify.",
   },
   analysis: {
     step: "03",
     label: "Analysis",
-    receives: ["The scenario you submit"],
-    produces: ["Options", "Risks", "Missing evidence"],
-    note: "Compares realistic options and trade-offs. Runs in parallel with Planning and Research.",
+    receives: ["Scenario + outputs from Planning and Research"],
+    produces: ["Options", "Decision matrix", "Risks & trade-offs"],
+    note: "Compares realistic alternatives, builds the decision matrix, and evaluates material risks.",
   },
   decision: {
     step: "04",
@@ -49,9 +50,9 @@ const AGENT_DETAILS = {
   response: {
     step: "05",
     label: "Response",
-    receives: ["Scenario + the Decision Agent output"],
-    produces: ["Recommendation", "Do now", "Reassess if"],
-    note: "Turns the decision into a clear brief for the user. This is the final output you see.",
+    receives: ["Scenario + outputs from all four upstream agents"],
+    produces: ["Recommendation", "Do now", "Reassess if", "Full report"],
+    note: "Turns the decision and supporting evidence into a clear brief for the user.",
   },
 };
 
@@ -176,7 +177,9 @@ function App() {
         }
       })
       .catch((authError) => {
-        clearStoredToken();
+        if (authError?.status === 401 || authError?.status === 403) {
+          clearStoredToken();
+        }
         if (isCurrent) setAuthMessage(errorMessage(authError));
       })
       .finally(() => {
@@ -385,6 +388,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
 
   useEffect(() => {
     let isCurrent = true;
+    let retryTimer = null;
 
     async function loadWorkspace() {
       try {
@@ -402,6 +406,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         if (isCurrent) {
           setBackendStatus("offline");
           setBackendMessage(errorMessage(loadError));
+          retryTimer = window.setTimeout(loadWorkspace, 5000);
         }
       }
     }
@@ -409,6 +414,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     loadWorkspace();
     return () => {
       isCurrent = false;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
   }, [token]);
 
@@ -422,7 +428,12 @@ function UserWorkspace({ token, currentUser, onLogout }) {
           `/api/scenarios/${pendingScenarioId}`,
           token,
         );
-        if (isCurrent) setResult(latest);
+        if (isCurrent) {
+          setResult(latest);
+          if (latest.status === "approved") {
+            void loadHistory(historyQuery);
+          }
+        }
       } catch (pollError) {
         if (isCurrent) setError(errorMessage(pollError));
       }
@@ -434,6 +445,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       isCurrent = false;
       window.clearInterval(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingScenarioId, token]);
 
   async function handleSubmit(event) {
@@ -725,7 +737,16 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 ) : result ? (
                   <div className="analysis-result">
                     <article className="recommendation-card">
-                      <span className="result-label">FINAL RECOMMENDATION</span>
+                      <div className="recommendation-head-row">
+                        <span className="result-label">FINAL RECOMMENDATION</span>
+                        <div className="report-badges">
+                          {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
+                          {result.confidence ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
+                          <span className={`report-badge ${result.status === "pending_review" ? "report-badge--warn" : "report-badge--ok"}`}>
+                            Human review: {result.status === "pending_review" ? "Pending" : (result.requires_approval || result.approval_reason ? "Approved" : "NO")}
+                          </span>
+                        </div>
+                      </div>
                       <p>{cleanText(result.recommendation)}</p>
                       {result.run_id && (
                         <p className="run-reference">
@@ -757,6 +778,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     </article>
 
                     <EvidencePanel evidence={result.evidence} />
+
+                    <ReportDetails result={result} />
 
                     {result.run_id || result.id ? (
                       <BriefExport result={result} />
@@ -1213,9 +1236,7 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
               <p className="agent-detail-focus">{active.focus}</p>
             </div>
             <span className="agent-detail-badge">
-              {active.id === "decision" || active.id === "response"
-                ? "Sequential"
-                : "Parallel stage"}
+              Stage {detail.step || ""} · Sequential
             </span>
           </div>
 

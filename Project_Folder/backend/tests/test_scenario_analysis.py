@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -7,7 +7,14 @@ from pydantic import ValidationError
 from backend.agents.roles import AGENT_ROLES
 from backend.api.schemas.scenarios import ScenarioAnalysisRequest
 from backend.llm.ollama_client import OllamaClient, OllamaOutputLimitError
+from backend.workflow.context import build_scenario_understanding
+from backend.workflow.json_utils import extract_json_object
 from backend.workflow.scenario_analysis import analyze_scenario
+from backend.workflow.validation import (
+    validate_analysis,
+    validate_decision,
+    validate_report,
+)
 
 
 class FakeChatClient:
@@ -16,20 +23,22 @@ class FakeChatClient:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, int]] = []
 
-    async def chat(
-        self,
-        *,
-        system_prompt: str,
-        user_prompt: str,
-        num_predict: int,
-    ) -> str:
+    async def chat(self, *, system_prompt: str, user_prompt: str, num_predict: int) -> str:
         self.calls.append((system_prompt, user_prompt, num_predict))
+        if "Planning Agent" in system_prompt:
+            return '{"objective":"Handle the supplier delay.","decision_type":"supplier_risk_mitigation","explicit_facts":["Supplier may miss next month deliveries."],"assumptions":[],"constraints":["No confirmed backup supplier"],"stakeholders":["Operations"],"budget_amount":null,"budget_currency":null,"deadline":"next month","evaluation_criteria":[{"name":"Continuity","weight":0.5,"reason":"keep supply"},{"name":"Risk","weight":0.5,"reason":"avoid disruption"}],"tasks":[{"task":"Confirm ETA","owner_agent":"Research Agent","priority":"high","depends_on":[],"success_signal":"ETA confirmed"}],"missing_information":["Current ETA"],"risks":["Stockout"],"success_criteria":["Supply continuity"],"execution_plan":["Confirm facts","Compare options"]}'
+        if "Research Agent" in system_prompt:
+            return '{"known_evidence":["Supplier may miss next month deliveries."],"missing_information":[{"item":"Confirmed ETA","why_it_matters":"Changes urgency","how_to_verify":"Ask supplier","owner":"Procurement"}],"research_findings":[],"unverified_claims":[],"assumptions":[],"contradictions":[],"sources":[],"verification_actions":["Email supplier for ETA"],"research_limitations":"No external web search connected; scenario-only."}'
+        if "Analysis Agent" in system_prompt:
+            return '{"options":[{"name":"Confirm ETA and stock","description":"Verify facts first","benefits":["Low risk"],"disadvantages":["Takes time"],"risks":[{"risk":"Delay persists","likelihood":"medium","impact":"medium","severity":"medium","mitigation":"Prepare backup"}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No cost stated","time_required":"1-2 days","feasibility":"High","evidence_used":["Scenario"],"confidence":"high"},{"name":"Switch supplier now","description":"Use alternate supplier","benefits":["Faster if available"],"disadvantages":["Unknown cost/availability"],"risks":[{"risk":"Higher cost","likelihood":"medium","impact":"high","severity":"high","mitigation":"Get quote first"}],"prerequisites":["Alternate supplier available"],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No quote","time_required":"Unknown","feasibility":"Conditional","evidence_used":["Scenario"],"confidence":"low"}],"comparison_summary":"Verifying facts is safer first.","cost_benefit_analysis":"No costs known.","feasibility_analysis":"Switch is conditional.","risk_comparison":"Switch has higher unknown risk.","recommended_direction":"Verify first.","analysis_limitations":["Costs unknown"]}'
+        if "Decision Agent" in system_prompt:
+            return '{"decision_outcome":"conditional","selected_option":"Confirm ETA and stock","decision":"Confirm supplier ETA and current stock before committing to a backup supplier.","reason":"Key facts are missing.","alternatives_considered":[{"name":"Switch supplier now","reason_not_selected":"Availability and cost are unknown."}],"facts_used":["Supplier may miss next month deliveries."],"assumptions":["A short delay is possible."],"missing_information":["Confirmed ETA","Current stock"],"risks":["Stockout if delay is long"],"mitigations":["Prepare backup quote"],"decision_triggers":["If ETA slips beyond next month, request backup quote."],"next_steps":["Contact supplier for confirmed ETA.","Check stock against demand."],"contingency_plan":["If shortage confirmed, request backup supplier quote."],"human_review_required":true,"human_review_reason":"Critical ETA and stock information is missing.","confidence":"medium","estimated_cost_amount":null,"budget_feasible":null,"deadline_feasible":null}'
         if "Response Generation Agent" in system_prompt:
-            return "Recommendation: run a limited pilot."
-        return f"Findings from {system_prompt.split('.')[0]}."
+            return '{"executive_summary":"Verify supplier ETA and stock before spending.","original_objective":"Handle the supplier delay.","planning_summary":"Planning framed the decision and missing facts.","research_summary":"Research identified missing ETA/stock evidence.","evidence_and_sources":["Scenario only; no external sources connected."],"missing_information":["Confirmed ETA","Current stock"],"alternatives_comparison":"Verifying facts first is lower risk than switching immediately.","decision_matrix_summary":"Verification option scored highest on feasibility/risk.","risk_assessment":"Switching now has unknown cost/availability risk.","final_recommendation":"Confirm supplier ETA and current stock before committing to a backup supplier.","decision_justification":"Critical facts are missing.","rejected_alternatives":["Switch supplier now: cost and availability unknown."],"implementation_roadmap":["Contact supplier for ETA.","Check stock against demand."],"contingency_plan":["If shortage confirmed, request backup quote."],"assumptions_and_limitations":["No external research was performed.","Cost unknown."],"human_review":"YES - Critical ETA and stock information is missing.","final_conclusion":"Verify first, then act on confirmed shortage.","confidence":"medium"}'
+        return "{}"
 
 
-def test_scenario_coordinates_independent_reviews_before_decision() -> None:
+def test_scenario_coordinates_agents_and_passes_context() -> None:
     client = FakeChatClient()
     scenario = "A supplier may miss next month's deliveries."
 
@@ -37,43 +46,32 @@ def test_scenario_coordinates_independent_reviews_before_decision() -> None:
 
     assert len(AGENT_ROLES) == 5
     assert len(client.calls) == 5
-    assert [agent.id for agent in result.agents] == [
-        role.id for role in AGENT_ROLES
-    ]
+    assert [agent.id for agent in result.agents] == [role.id for role in AGENT_ROLES]
     assert all(scenario in call[1] for call in client.calls)
     assert all(agent.analysis for agent in result.agents)
     assert result.recommendation == result.agents[-1].analysis
-    assert "Recommendation:" in result.recommendation
+    assert "Final Recommendation:" in result.recommendation
     assert result.model == "test-model"
-    assert len({call[0] for call in client.calls}) == 5
-    decision_prompt = next(
-        call[1] for call in client.calls
-        if "Decision Agent" in call[0]
-    )
-    response_prompt = next(
-        call[1] for call in client.calls
-        if "Response Generation Agent" in call[0]
-    )
-    assert all(agent.name in decision_prompt for agent in result.agents[:3])
-    assert result.agents[3].name in response_prompt
-    for agent in result.agents[:3]:
-        agent_prompt = next(
-            call[1] for call in client.calls if agent.name in call[0]
-        )
-        assert "Prior agent outputs:" not in agent_prompt
+
+    decision_prompt = next(call[1] for call in client.calls if "Decision Agent" in call[0])
+    response_prompt = next(call[1] for call in client.calls if "Response Generation Agent" in call[0])
+    assert "Planning Agent output (JSON):" in decision_prompt
+    assert "Research Agent output (JSON):" in decision_prompt
+    assert "Analysis Agent output (JSON):" in decision_prompt
+    assert "Decision Agent output (JSON):" in response_prompt
+    assert "Planning Agent output (JSON):" in response_prompt
+
+    planning_prompt = next(call[1] for call in client.calls if call[0].startswith("You are the Planning Agent"))
+    assert "Prior agent outputs:" not in planning_prompt
+    assert result.report["final_recommendation"].startswith("Confirm supplier ETA")
+    assert result.decision_outcome == "conditional"
+    assert result.requires_approval is True
 
 
 def test_relevant_past_runs_are_injected_into_reasoning_agents_only() -> None:
     client = FakeChatClient()
     scenario = "Another vendor is delaying a critical component."
-    past_runs = [
-        {
-            "run_id": "RUN-TESTMEMORY1",
-            "scenario": "A supplier delayed a critical component.",
-            "recommendation": "Pre-buy additional stock.",
-            "created_at": None,
-        }
-    ]
+    past_runs = [{"run_id": "RUN-TESTMEMORY1", "scenario": "A supplier delayed a critical component.", "recommendation": "Pre-buy additional stock.", "created_at": None}]
 
     asyncio.run(analyze_scenario(scenario, client, past_runs=past_runs))
 
@@ -87,13 +85,8 @@ def test_relevant_past_runs_are_injected_into_reasoning_agents_only() -> None:
 
 def test_scenario_without_past_runs_has_no_memory_block() -> None:
     client = FakeChatClient()
-
     asyncio.run(analyze_scenario("Evaluate this decision.", client))
-
-    assert all(
-        "Relevant past decisions" not in user_prompt
-        for _, user_prompt, _ in client.calls
-    )
+    assert all("Relevant past" not in user_prompt for _, user_prompt, _ in client.calls)
 
 
 def test_scenario_request_rejects_whitespace_only_input() -> None:
@@ -103,28 +96,95 @@ def test_scenario_request_rejects_whitespace_only_input() -> None:
 
 def test_scenario_request_trims_surrounding_whitespace() -> None:
     request = ScenarioAnalysisRequest(scenario="  Evaluate this decision.  ")
-
     assert request.scenario == "Evaluate this decision."
 
 
 def test_ollama_retries_once_with_a_larger_output_limit() -> None:
     client = OllamaClient()
-    with patch.object(
-        client,
-        "_chat_sync",
-        side_effect=[
-            OllamaOutputLimitError("output limit reached"),
-            "Completed recommendation.",
-        ],
-    ) as chat:
-        response = asyncio.run(
-            client.chat(
-                system_prompt="system",
-                user_prompt="scenario",
-                num_predict=350,
-            )
-        )
-
+    with patch.object(client, "_chat_sync", side_effect=[OllamaOutputLimitError("output limit reached"), "Completed recommendation."]) as chat:
+        response = asyncio.run(client.chat(system_prompt="system", user_prompt="scenario", num_predict=350))
     assert response == "Completed recommendation."
     assert chat.call_count == 2
     assert chat.call_args_list[1].args[-1] == 700
+
+
+def test_json_extracts_object_from_wrapped_text() -> None:
+    parsed = extract_json_object("Here is the result:\n```json\n{\"a\": 1, \"b\": [2]}\n```")
+    assert parsed == {"a": 1, "b": [2]}
+
+
+def test_validation_flags_missing_review_reason() -> None:
+    issues = validate_decision(
+        {"decision": "Do X", "human_review_required": True, "human_review_reason": "None", "alternatives_considered": []},
+        {"budget_amount": None},
+        {"options": [{"name": "A"}, {"name": "B"}]},
+    )
+    assert any(i["field"] == "human_review_reason" for i in issues)
+
+
+def test_context_splits_multiline_template_scenarios() -> None:
+    understanding = build_scenario_understanding(
+        "Decision type: Supplier delay\n"
+        "Goal: Keep the product launch on schedule.\n"
+        "Deadline: Must ship by 2026-02-01.\n"
+        "Known facts: Supplier might delay by four weeks."
+    )
+    assert len(understanding["evidence_items"]) >= 3
+    assert any("Must ship by 2026-02-01" in item for item in understanding["constraints"])
+    assert any("might delay" in item for item in understanding["unknowns"])
+
+
+def test_json_extracts_object_when_trailing_prose_has_braces() -> None:
+    parsed = extract_json_object('Result: {"a": 1, "b": "ok"} Note: keep {placeholders} out.')
+    assert parsed == {"a": 1, "b": "ok"}
+
+
+def test_validation_checks_cost_amount_alternatives_and_risk_assessment() -> None:
+    analysis_issues = validate_analysis(
+        {
+            "options": [
+                {"name": "Option A", "cost_amount": 50000, "feasibility": "High", "risks": [{"risk": "R1"}]},
+                {"name": "Option B", "cost_amount": 5000, "feasibility": "High", "risks": [{"risk": "R2"}]},
+            ],
+            "decision_matrix": {"rows": []},
+        },
+        {"budget_amount": 10000},
+    )
+    assert any(i["field"] == "budget" for i in analysis_issues)
+
+    decision_issues = validate_decision(
+        {
+            "selected_option": "Option B",
+            "decision_outcome": "final",
+            "human_review_required": False,
+            "alternatives_considered": [{"name": "Option A", "reason_not_selected": "Over budget"}],
+        },
+        {"budget_amount": 10000},
+        {"options": [{"name": "Option A"}, {"name": "Option B"}]},
+    )
+    assert not any(i["field"] == "rejected_alternatives" for i in decision_issues)
+
+    report_issues = validate_report(
+        {
+            "original_objective": "Stay in budget",
+            "risk_assessment": "Low risk",
+            "assumptions_and_limitations": ["None"],
+            "human_review": "NO",
+            "final_recommendation": "Pick Option B",
+        },
+        {"decision_outcome": "final"},
+    )
+    assert report_issues == []
+
+
+def test_agent_error_triggers_review_and_falls_back_cleanly() -> None:
+    class FailingResponseClient(FakeChatClient):
+        async def chat(self, *, system_prompt: str, user_prompt: str, num_predict: int) -> str:
+            if "Response Generation Agent" in system_prompt:
+                raise RuntimeError("LLM timeout")
+            return await super().chat(system_prompt=system_prompt, user_prompt=user_prompt, num_predict=num_predict)
+
+    result = asyncio.run(analyze_scenario("A supplier may miss next month's deliveries.", FailingResponseClient()))
+    assert result.requires_approval is True
+    assert result.agents[-1].status == "error"
+    assert "Confirm supplier ETA" in result.recommendation

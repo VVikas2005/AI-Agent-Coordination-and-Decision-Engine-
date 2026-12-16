@@ -24,11 +24,21 @@ export async function apiRequest(path, token, options = {}) {
     payload = null;
   }
   if (!response.ok) {
-    const message =
-      typeof payload?.detail === "string"
-        ? payload.detail
-        : `Request failed with status ${response.status}.`;
-    throw new Error(message);
+    let message = `Request failed with status ${response.status}.`;
+    if (typeof payload?.detail === "string") {
+      message = payload.detail;
+    } else if (Array.isArray(payload?.detail)) {
+      const details = payload.detail
+        .map((item) => (typeof item?.msg === "string" ? item.msg : ""))
+        .filter(Boolean)
+        .join(" ");
+      if (details) message = details;
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return payload;
 }
+
+

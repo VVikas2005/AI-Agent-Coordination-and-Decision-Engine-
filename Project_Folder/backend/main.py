@@ -6,9 +6,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 from backend.api.routes.admin import router as admin_router
 from backend.api.routes.auth import router as auth_router
@@ -22,15 +24,33 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    mongo_uri = os.getenv("MONGODB_URI") or "mongodb://127.0.0.1:27017"
-    database_name = os.getenv("MONGODB_DATABASE", "ai_decision_engine")
-    client = MongoClient(mongo_uri)
+    # Use the same env/config as db.mongo so runs/reviews/auth land in one DB.
+    mongo_uri = (
+        os.getenv("MONGO_URI")
+        or os.getenv("MONGODB_URI")
+        or "mongodb://127.0.0.1:27017"
+    )
+    database_name = (
+        os.getenv("MONGO_DB_NAME")
+        or os.getenv("MONGODB_DB_NAME")
+        or os.getenv("MONGODB_DATABASE")
+        or "ai_decision_engine"
+    )
     try:
-        client.admin.command("ping")
-        database = client[database_name]
-        initialize_database(database)
-        app.state.mongo_client = client
-        app.state.database = database
+        timeout_ms = int(os.getenv("MONGO_TIMEOUT_MS", "3000"))
+    except ValueError:
+        timeout_ms = 3000
+    client = MongoClient(mongo_uri, serverSelectionTimeoutMS=timeout_ms)
+    app.state.mongo_client = client
+    app.state.database = None
+    try:
+        try:
+            client.admin.command("ping")
+            database = client[database_name]
+            initialize_database(database)
+            app.state.database = database
+        except PyMongoError as error:
+            logger.warning("MongoDB unavailable at startup: %s", error)
         try:
             scenario_runs.ensure_indexes()
             logger.info("Long-term memory ready (database=%s)", get_db_name())
@@ -66,6 +86,24 @@ app.add_middleware(
 app.include_router(scenarios_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+
+
+@app.exception_handler(PyMongoError)
+def handle_pymongo_error(_request: Request, error: PyMongoError) -> JSONResponse:
+    logger.warning("MongoDB request failed: %s", error)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database is unavailable."},
+    )
+
+
+@app.exception_handler(StorageError)
+def handle_storage_error(_request: Request, error: StorageError) -> JSONResponse:
+    logger.warning("Storage request failed: %s", error)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"MongoDB is unavailable: {error}"},
+    )
 
 
 @app.get("/health")

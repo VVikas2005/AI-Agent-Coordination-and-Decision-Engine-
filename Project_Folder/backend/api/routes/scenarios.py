@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pymongo.database import Database
+from pymongo.errors import PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from backend.agents.roles import AGENT_ROLES
@@ -45,11 +46,25 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         model=review["model"],
         recommendation=review["final_recommendation"] if approved else None,
         agents=review["agents"] if show_agent_outputs else [],
+        requires_approval=bool(
+            review.get(
+                "requires_approval",
+                not approved or bool(review.get("approval_reason")),
+            )
+        ),
         approval_reason=review.get("approval_reason"),
         run_id=review.get("run_id"),
         memory_used=review.get("memory_used", []),
         memory_matches=review.get("memory_matches", []),
         evidence=review.get("evidence") or {},
+        decision_outcome=review.get("decision_outcome", "final"),
+        confidence=review.get("confidence", "medium"),
+        report=(review.get("report") or {}) if show_agent_outputs else {},
+        validation=review.get("validation") or [],
+        agent_statuses=review.get("agent_statuses") or [],
+        scenario_id=review.get("scenario_id", ""),
+        execution_id=review.get("execution_id", ""),
+        confidence_assessment=review.get("confidence_assessment") or {},
     )
 
 
@@ -73,7 +88,8 @@ async def analyze_scenario_route(
     started = time.perf_counter()
     relevant_runs: list[dict] = []
     try:
-        relevant_runs = scenario_runs.find_relevant_runs(
+        relevant_runs = await run_in_threadpool(
+            scenario_runs.find_relevant_runs,
             request.scenario,
             limit=3,
             user_id=user["id"],
@@ -121,8 +137,10 @@ async def analyze_scenario_route(
         for run in relevant_runs
     ]
     review_status = "pending_review" if analysis.requires_approval else "approved"
+    review_oid = ObjectId()
     try:
-        stored = scenario_runs.save_scenario_run(
+        stored = await run_in_threadpool(
+            scenario_runs.save_scenario_run,
             analysis,
             duration_ms=duration_ms,
             memory_used=memory_used,
@@ -130,6 +148,9 @@ async def analyze_scenario_route(
             user_id=user["id"],
             username=user["username"],
             review_status=review_status,
+            approval_reason=analysis.approval_reason,
+            requires_approval=analysis.requires_approval,
+            review_id=str(review_oid),
         )
     except StorageError as error:
         logger.exception("Could not save the scenario run to MongoDB")
@@ -145,6 +166,7 @@ async def analyze_scenario_route(
         None if analysis.requires_approval else analysis.recommendation
     )
     review_document = {
+        "_id": review_oid,
         "user_id": user["id"],
         "username": user["username"],
         "scenario": analysis.scenario,
@@ -153,11 +175,20 @@ async def analyze_scenario_route(
         "final_recommendation": final_recommendation,
         "agents": [agent.model_dump() for agent in analysis.agents],
         "status": review_status,
+        "requires_approval": analysis.requires_approval,
         "approval_reason": analysis.approval_reason,
         "run_id": stored["run_id"],
         "memory_used": memory_used,
         "memory_matches": memory_matches,
         "evidence": analysis.evidence.model_dump(),
+        "report": analysis.report,
+        "validation": [v.model_dump() for v in analysis.validation],
+        "agent_statuses": [s.model_dump() for s in analysis.agent_statuses],
+        "decision_outcome": analysis.decision_outcome,
+        "confidence": analysis.confidence,
+        "scenario_id": analysis.scenario_id,
+        "execution_id": analysis.execution_id,
+        "confidence_assessment": analysis.confidence_assessment.model_dump(),
         "created_at": datetime.now(timezone.utc),
     }
     insert_result = await run_in_threadpool(
@@ -171,11 +202,20 @@ async def analyze_scenario_route(
         model=analysis.model,
         recommendation=final_recommendation,
         agents=[] if analysis.requires_approval else analysis.agents,
+        requires_approval=analysis.requires_approval,
         approval_reason=analysis.approval_reason,
         run_id=stored["run_id"],
         memory_used=memory_used,
         memory_matches=memory_matches,
         evidence=analysis.evidence.model_dump(),
+        decision_outcome=analysis.decision_outcome,
+        confidence=analysis.confidence,
+        report=analysis.report if not analysis.requires_approval else {},
+        validation=[v.model_dump() for v in analysis.validation],
+        agent_statuses=[s.model_dump() for s in analysis.agent_statuses],
+        scenario_id=analysis.scenario_id,
+        execution_id=analysis.execution_id,
+        confidence_assessment=analysis.confidence_assessment,
     )
 
 
@@ -212,7 +252,7 @@ def list_scenario_runs_route(
             query=q,
             user_id=user["id"],
         )
-    except StorageError as error:
+    except (StorageError, PyMongoError) as error:
         raise HTTPException(
             status_code=503,
             detail=f"MongoDB is unavailable: {error}",
@@ -226,7 +266,7 @@ def scenario_run_stats(
 ) -> dict[str, int]:
     try:
         return {"total_runs": scenario_runs.count_scenario_runs(user_id=user["id"])}
-    except StorageError as error:
+    except (StorageError, PyMongoError) as error:
         raise HTTPException(
             status_code=503,
             detail=f"MongoDB is unavailable: {error}",
@@ -253,7 +293,7 @@ def scenario_run_quality(
                 },
             )
         )
-    except StorageError as error:
+    except (StorageError, PyMongoError) as error:
         raise HTTPException(
             status_code=503,
             detail=f"MongoDB is unavailable: {error}",
@@ -268,7 +308,7 @@ def get_scenario_run_route(
 ) -> ScenarioRunDetail:
     try:
         document = scenario_runs.get_scenario_run(run_id, user_id=user["id"])
-    except StorageError as error:
+    except (StorageError, PyMongoError) as error:
         raise HTTPException(
             status_code=503,
             detail=f"MongoDB is unavailable: {error}",
@@ -285,6 +325,14 @@ def save_run_feedback_route(
     user: dict[str, str] = Depends(get_current_user),
 ) -> ScenarioRunDetail:
     try:
+        existing = scenario_runs.get_scenario_run(run_id, user_id=user["id"])
+        if existing is None:
+            raise HTTPException(status_code=404, detail=f"Run '{run_id}' was not found.")
+        if existing.get("status") == "pending_review":
+            raise HTTPException(
+                status_code=409,
+                detail="This recommendation is still waiting for administrator review.",
+            )
         document = scenario_runs.set_run_feedback(
             run_id,
             user_id=user["id"],
@@ -292,7 +340,7 @@ def save_run_feedback_route(
             note=request.note,
             outcome=request.outcome,
         )
-    except StorageError as error:
+    except (StorageError, PyMongoError) as error:
         raise HTTPException(
             status_code=503,
             detail=f"MongoDB is unavailable: {error}",

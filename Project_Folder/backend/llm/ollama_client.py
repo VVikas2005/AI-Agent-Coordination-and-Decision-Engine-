@@ -87,7 +87,7 @@ class OllamaClient:
                 response_body = response.read()
         except urllib.error.HTTPError as error:
             raise OllamaHTTPError(error.code) from error
-        except (urllib.error.URLError, TimeoutError) as error:
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise OllamaUnavailable(
                 f"Could not connect to Ollama at {self.base_url}."
             ) from error

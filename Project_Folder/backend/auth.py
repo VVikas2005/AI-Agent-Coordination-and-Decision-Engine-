@@ -41,8 +41,16 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    raw_user_id = str(session.get("user_id") or "")
+    if not ObjectId.is_valid(raw_user_id):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your account is unavailable. Sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     user = database["users"].find_one(
-        {"_id": ObjectId(session["user_id"]), "is_active": True}
+        {"_id": ObjectId(raw_user_id), "is_active": True}
     )
     if user is None:
         raise HTTPException(

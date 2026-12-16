@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
-from typing import Literal
+﻿from datetime import datetime, timezone
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -10,8 +10,18 @@ class AgentProfileResponse(BaseModel):
     focus: str
 
 
+class AgentStatus(BaseModel):
+    id: str
+    name: str
+    status: Literal["pending", "running", "completed", "error"] = "pending"
+    message: str = ""
+
+
 class AgentAnalysisResponse(AgentProfileResponse):
     analysis: str
+    structured: dict[str, Any] = Field(default_factory=dict)
+    status: Literal["completed", "error"] = "completed"
+    error: str | None = None
 
 
 class ScenarioAnalysisRequest(BaseModel):
@@ -26,16 +36,50 @@ class ScenarioAnalysisRequest(BaseModel):
         return scenario
 
 
+class EvidenceItem(BaseModel):
+    """One traceable claim with stable ID and verification status."""
+
+    id: str
+    claim: str
+    origin: str = ""
+    status: Literal[
+        "VERIFIED", "USER_PROVIDED", "UNVERIFIED", "ASSUMPTION", "UNKNOWN"
+    ] = "USER_PROVIDED"
+    independent_verification: str = "Not performed"
+    source: str = ""
+    agent: str = ""
+
+
 class DecisionEvidence(BaseModel):
     """Human-readable support behind a recommendation.
 
-    These are extracted from the Decision Agent's labeled output, not generated
-    by a separate scoring step. Empty lists are normal for older saved runs.
+    ``items`` carries provenance for each claim. The string lists are kept for
+    backward compatibility with saved runs and the existing UI.
     """
 
     facts: list[str] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list)
+    research_findings: list[str] = Field(default_factory=list)
+    contradictions: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    items: list[EvidenceItem] = Field(default_factory=list)
+
+
+class ConfidenceAssessment(BaseModel):
+    """Separates evidence quality from confidence in the recommended direction."""
+
+    evidence_confidence: str = "low"
+    direction_confidence: str = "low"
+    basis: list[str] = Field(default_factory=list)
+
+
+class ValidationIssue(BaseModel):
+    agent: str = ""
+    field: str = ""
+    issue: str
+    severity: Literal["error", "warning"] = "warning"
 
 
 class ScenarioAnalysisResponse(BaseModel):
@@ -46,6 +90,17 @@ class ScenarioAnalysisResponse(BaseModel):
     requires_approval: bool
     approval_reason: str | None
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
+    decision_outcome: str = "final"
+    confidence: str = "medium"
+    report: dict[str, Any] = Field(default_factory=dict)
+    validation: list[ValidationIssue] = Field(default_factory=list)
+    agent_statuses: list[AgentStatus] = Field(default_factory=list)
+    scenario_id: str = ""
+    execution_id: str = ""
+    scenario_understanding: dict[str, Any] = Field(default_factory=dict)
+    confidence_assessment: ConfidenceAssessment = Field(
+        default_factory=ConfidenceAssessment
+    )
 
 
 class RunFeedback(BaseModel):
@@ -72,19 +127,37 @@ class MemoryMatch(BaseModel):
     overlap: list[str] = Field(default_factory=list)
     created_at: datetime | None = None
 
+    @field_validator("created_at")
+    @classmethod
+    def created_at_is_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
 
 class ScenarioRunSummary(BaseModel):
+    id: str | None = None
     run_id: str
+    status: Literal["pending_review", "approved"] = "approved"
     scenario: str
     model: str
     recommendation: str
     agent_count: int
     created_at: datetime
     duration_ms: int | None = None
+    approval_reason: str | None = None
+    requires_approval: bool = False
     memory_used: list[str] = Field(default_factory=list)
     memory_matches: list[MemoryMatch] = Field(default_factory=list)
     feedback: RunFeedback | None = None
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
+    decision_outcome: str = "final"
+    confidence: str = "medium"
+    scenario_id: str = ""
+    execution_id: str = ""
+    confidence_assessment: ConfidenceAssessment = Field(
+        default_factory=ConfidenceAssessment
+    )
 
     @field_validator("created_at")
     @classmethod
@@ -95,6 +168,9 @@ class ScenarioRunSummary(BaseModel):
 
 class ScenarioRunDetail(ScenarioRunSummary):
     agents: list[AgentAnalysisResponse]
+    report: dict[str, Any] = Field(default_factory=dict)
+    validation: list[ValidationIssue] = Field(default_factory=list)
+    agent_statuses: list[AgentStatus] = Field(default_factory=list)
 
 
 class ScenarioSubmissionResponse(BaseModel):
@@ -104,11 +180,22 @@ class ScenarioSubmissionResponse(BaseModel):
     model: str
     recommendation: str | None
     agents: list[AgentAnalysisResponse]
+    requires_approval: bool = False
     approval_reason: str | None
     run_id: str | None = None
     memory_used: list[str] = Field(default_factory=list)
     memory_matches: list[MemoryMatch] = Field(default_factory=list)
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
+    decision_outcome: str = "final"
+    confidence: str = "medium"
+    report: dict[str, Any] = Field(default_factory=dict)
+    validation: list[ValidationIssue] = Field(default_factory=list)
+    agent_statuses: list[AgentStatus] = Field(default_factory=list)
+    scenario_id: str = ""
+    execution_id: str = ""
+    confidence_assessment: ConfidenceAssessment = Field(
+        default_factory=ConfidenceAssessment
+    )
 
 
 class AdminReviewItem(BaseModel):
@@ -121,6 +208,16 @@ class AdminReviewItem(BaseModel):
     approval_reason: str
     created_at: datetime
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
+    report: dict[str, Any] = Field(default_factory=dict)
+    decision_outcome: str = "final"
+    confidence: str = "medium"
+    scenario_id: str = ""
+    execution_id: str = ""
+
+    @field_validator("created_at")
+    @classmethod
+    def created_at_is_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 class ReviewActionRequest(BaseModel):

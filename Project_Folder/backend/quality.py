@@ -22,17 +22,22 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
     review_required = sum(
         1
         for review in items
-        if review.get("approval_reason") or review.get("status") == "pending_review"
+        if review.get("approval_reason")
+        or review.get("review_action")
+        or review.get("status") == "pending_review"
     )
     direct_approved = sum(
         1
         for review in items
-        if review.get("status") == "approved" and not review.get("approval_reason")
+        if review.get("status") == "approved"
+        and not review.get("approval_reason")
+        and not review.get("review_action")
     )
     published = [
         review
         for review in items
-        if review.get("status") == "approved" and review.get("approval_reason")
+        if review.get("status") == "approved"
+        and (review.get("approval_reason") or review.get("review_action"))
     ]
     ai_approved = sum(
         1 for review in published if review.get("review_action") == "approve_ai"

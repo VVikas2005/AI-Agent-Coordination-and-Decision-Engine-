@@ -62,6 +62,17 @@ class RunFeedback(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+class MemoryMatch(BaseModel):
+    """A past approved run reused as context, with a human-readable reason."""
+
+    run_id: str
+    scenario: str = ""
+    recommendation: str = ""
+    why: str = ""
+    overlap: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
 class ScenarioRunSummary(BaseModel):
     run_id: str
     scenario: str
@@ -71,6 +82,7 @@ class ScenarioRunSummary(BaseModel):
     created_at: datetime
     duration_ms: int | None = None
     memory_used: list[str] = Field(default_factory=list)
+    memory_matches: list[MemoryMatch] = Field(default_factory=list)
     feedback: RunFeedback | None = None
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
 
@@ -95,6 +107,7 @@ class ScenarioSubmissionResponse(BaseModel):
     approval_reason: str | None
     run_id: str | None = None
     memory_used: list[str] = Field(default_factory=list)
+    memory_matches: list[MemoryMatch] = Field(default_factory=list)
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
 
 

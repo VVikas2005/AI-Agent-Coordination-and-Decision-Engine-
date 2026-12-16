@@ -12,6 +12,7 @@ from backend.api.schemas.scenarios import (
     ReviewActionResponse,
 )
 from backend.database import get_database
+from db.repository import scenario_runs
 
 
 router = APIRouter(prefix="/api/admin", tags=["administration"])
@@ -87,6 +88,23 @@ def publish_review(
             status_code=status.HTTP_409_CONFLICT,
             detail="This review was already completed.",
         )
+
+    run_id = updated.get("run_id")
+    if run_id:
+        # Mark run as approved so it can be used as future memory.
+        try:
+            scenario_runs.set_run_review_status(run_id, "approved")
+        except Exception:
+            pass
+        # Also update in the app database in case it uses a different Mongo DB.
+        try:
+            database["scenario_runs"].update_one(
+                {"run_id": run_id},
+                {"$set": {"review_status": "approved"}},
+            )
+        except Exception:
+            pass
+
     return ReviewActionResponse(
         id=str(updated["_id"]),
         status="approved",

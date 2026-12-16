@@ -48,6 +48,7 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         approval_reason=review.get("approval_reason"),
         run_id=review.get("run_id"),
         memory_used=review.get("memory_used", []),
+        memory_matches=review.get("memory_matches", []),
         evidence=review.get("evidence") or {},
     )
 
@@ -108,13 +109,27 @@ async def analyze_scenario_route(
 
     duration_ms = round((time.perf_counter() - started) * 1000)
     memory_used = [run["run_id"] for run in relevant_runs]
+    memory_matches = [
+        {
+            "run_id": run.get("run_id"),
+            "scenario": run.get("scenario", ""),
+            "recommendation": run.get("recommendation", ""),
+            "why": run.get("why", ""),
+            "overlap": run.get("overlap", []),
+            "created_at": run.get("created_at"),
+        }
+        for run in relevant_runs
+    ]
+    review_status = "pending_review" if analysis.requires_approval else "approved"
     try:
         stored = scenario_runs.save_scenario_run(
             analysis,
             duration_ms=duration_ms,
             memory_used=memory_used,
+            memory_matches=memory_matches,
             user_id=user["id"],
             username=user["username"],
+            review_status=review_status,
         )
     except StorageError as error:
         logger.exception("Could not save the scenario run to MongoDB")
@@ -126,9 +141,6 @@ async def analyze_scenario_route(
             ),
         ) from error
 
-    review_status = (
-        "pending_review" if analysis.requires_approval else "approved"
-    )
     final_recommendation = (
         None if analysis.requires_approval else analysis.recommendation
     )
@@ -144,6 +156,7 @@ async def analyze_scenario_route(
         "approval_reason": analysis.approval_reason,
         "run_id": stored["run_id"],
         "memory_used": memory_used,
+        "memory_matches": memory_matches,
         "evidence": analysis.evidence.model_dump(),
         "created_at": datetime.now(timezone.utc),
     }
@@ -161,6 +174,8 @@ async def analyze_scenario_route(
         approval_reason=analysis.approval_reason,
         run_id=stored["run_id"],
         memory_used=memory_used,
+        memory_matches=memory_matches,
+        evidence=analysis.evidence.model_dump(),
     )
 
 

@@ -732,13 +732,28 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           Saved to MongoDB &middot; {result.run_id}
                         </p>
                       )}
-                      {result.memory_used?.length > 0 && (
+                      {result.memory_matches?.length > 0 ? (
+                        <div className="memory-reference memory-reference-panel">
+                          <p className="memory-reference-title">
+                            Memory used (approved runs only): {result.memory_matches.length} previous run
+                            {result.memory_matches.length === 1 ? "" : "s"}
+                          </p>
+                          <ul className="memory-match-list">
+                            {result.memory_matches.map((match) => (
+                              <li key={match.run_id} className="memory-match-item">
+                                <span className="memory-match-id">{match.run_id}</span>
+                                <span className="memory-match-why">{match.why}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : result.memory_used?.length > 0 ? (
                         <p className="memory-reference">
                           Memory: used {result.memory_used.length} previous run
                           {result.memory_used.length === 1 ? "" : "s"} &middot;{" "}
                           {result.memory_used.join(", ")}
                         </p>
-                      )}
+                      ) : null}
                     </article>
 
                     <EvidencePanel evidence={result.evidence} />

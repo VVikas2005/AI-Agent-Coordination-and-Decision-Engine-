@@ -81,8 +81,10 @@ def save_scenario_run(
     *,
     duration_ms: Optional[int] = None,
     memory_used: Optional[list[str]] = None,
+    memory_matches: Optional[list[dict[str, Any]]] = None,
     user_id: Optional[str] = None,
     username: Optional[str] = None,
+    review_status: str = "approved",
 ) -> dict[str, Any]:
     """Persist one completed analysis and return the stored document.
 
@@ -107,7 +109,9 @@ def save_scenario_run(
         "agent_count": len(agents),
         "evidence": dict(evidence) if isinstance(evidence, dict) else {},
         "memory_used": list(memory_used or []),
+        "memory_matches": list(memory_matches or []),
         "status": "completed",
+        "review_status": review_status,
         "created_at": datetime.now(timezone.utc),
     }
     if user_id is not None:
@@ -160,6 +164,17 @@ def list_scenario_runs(
         raise StorageError(f"Could not list scenario runs: {error}") from error
 
 
+def _memory_reason(overlap: set[str]) -> str:
+    words = sorted(overlap)
+    if not words:
+        return "Similar past decision."
+    shown = ", ".join(words[:4])
+    extra = len(words) - 4
+    if extra > 0:
+        shown += f" +{extra} more"
+    return f"Similar because both mention: {shown}."
+
+
 def find_relevant_runs(
     scenario: str,
     limit: int = 3,
@@ -167,19 +182,25 @@ def find_relevant_runs(
     min_score: int = 2,
     user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Find past runs with keyword overlap against ``scenario``.
+    """Find past approved runs with keyword overlap against ``scenario``.
 
-    This is deliberately simple long-term memory: recent runs are scored by
-    shared meaningful words, and only runs meeting ``min_score`` are returned.
-    Results keep the input order for equal scores (newest first).
+    Approved-only memory: only runs marked review_status='approved' (or legacy
+    runs with no review_status field) are eligible. Each result includes a
+    human-readable ``why`` explanation and the overlapping keywords.
     """
     filters: dict[str, Any] = {}
     if user_id is not None:
         filters["user_id"] = str(user_id)
+    # Approved-only memory. Legacy runs without review_status are allowed so
+    # older saved history still works.
+    filters["$or"] = [
+        {"review_status": "approved"},
+        {"review_status": {"$exists": False}},
+    ]
     try:
         cursor = (
             get_collection(COLLECTION)
-            .find(filters, MEMORY_PROJECTION)
+            .find(filters, {**MEMORY_PROJECTION, "review_status": 1})
             .sort("created_at", DESCENDING)
             .limit(max(candidates, 1))
         )
@@ -192,7 +213,10 @@ def find_relevant_runs(
     for document in documents:
         overlap = current_words & _keywords(document.get("scenario", ""))
         if len(overlap) >= min_score:
-            scored.append((len(overlap), document))
+            match = dict(document)
+            match["overlap"] = sorted(overlap)[:8]
+            match["why"] = _memory_reason(overlap)
+            scored.append((len(overlap), match))
 
     scored.sort(key=lambda item: item[0], reverse=True)
     return [document for _, document in scored[: max(limit, 0)]]
@@ -222,6 +246,18 @@ def count_scenario_runs(user_id: Optional[str] = None) -> int:
         return get_collection(COLLECTION).count_documents(filters)
     except PyMongoError as error:
         raise StorageError(f"Could not count scenario runs: {error}") from error
+
+
+def set_run_review_status(run_id: str, review_status: str) -> bool:
+    """Update a run's review status (approved/pending_review)."""
+    try:
+        result = get_collection(COLLECTION).update_one(
+            {"run_id": run_id},
+            {"$set": {"review_status": review_status}},
+        )
+        return result.matched_count > 0
+    except PyMongoError as error:
+        raise StorageError(f"Could not update run review status: {error}") from error
 
 
 def set_run_feedback(

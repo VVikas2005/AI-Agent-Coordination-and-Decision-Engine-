@@ -37,11 +37,12 @@ ollama_client = OllamaClient()
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
-    approved = review["status"] == "approved"
+    status_value = review.get("status") or "approved"
+    approved = status_value == "approved"
     show_agent_outputs = approved and review.get("review_action") != "manual"
     return ScenarioSubmissionResponse(
         id=str(review["_id"]),
-        status=review["status"],
+        status=status_value,
         scenario=review["scenario"],
         model=review["model"],
         recommendation=review["final_recommendation"] if approved else None,
@@ -53,6 +54,10 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
             )
         ),
         approval_reason=review.get("approval_reason"),
+        review_action=review.get("review_action"),
+        review_note=review.get("review_note"),
+        reviewed_by_username=review.get("reviewed_by_username"),
+        reviewed_at=review.get("reviewed_at"),
         run_id=review.get("run_id"),
         memory_used=review.get("memory_used", []),
         memory_matches=review.get("memory_matches", []),
@@ -189,6 +194,17 @@ async def analyze_scenario_route(
         "scenario_id": analysis.scenario_id,
         "execution_id": analysis.execution_id,
         "confidence_assessment": analysis.confidence_assessment.model_dump(),
+        "audit_log": [
+            {
+                "action": "submitted",
+                "actor_id": user["id"],
+                "actor_username": user["username"],
+                "note": analysis.approval_reason or "",
+                "from_status": "",
+                "to_status": review_status,
+                "timestamp": datetime.now(timezone.utc),
+            }
+        ],
         "created_at": datetime.now(timezone.utc),
     }
     insert_result = await run_in_threadpool(
@@ -290,6 +306,7 @@ def scenario_run_quality(
                     "approval_reason": 1,
                     "review_action": 1,
                     "created_at": 1,
+                    "reviewed_at": 1,
                 },
             )
         )
@@ -328,10 +345,10 @@ def save_run_feedback_route(
         existing = scenario_runs.get_scenario_run(run_id, user_id=user["id"])
         if existing is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' was not found.")
-        if existing.get("status") == "pending_review":
+        if existing.get("status") != "approved":
             raise HTTPException(
                 status_code=409,
-                detail="This recommendation is still waiting for administrator review.",
+                detail="Feedback is only available after an administrator approves the recommendation.",
             )
         document = scenario_runs.set_run_feedback(
             run_id,

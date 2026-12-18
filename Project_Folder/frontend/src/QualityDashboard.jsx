@@ -72,6 +72,7 @@ function QualityDashboard({
   error = "",
   onRefresh,
   onOpenHistory,
+  isAdmin = false,
 }) {
   const feedback = data?.feedback || {};
   const outcomes = data?.outcomes || {};
@@ -84,25 +85,36 @@ function QualityDashboard({
         <div>
           <div className="eyebrow">
             <span className="eyebrow-line" />
-            QUALITY &amp; FEEDBACK
+            {isAdmin ? "GOVERNANCE & QUALITY" : "QUALITY & FEEDBACK"}
           </div>
           <h1>
-            See what
-            <br />
-            <span>actually works.</span>
+            {isAdmin ? (
+              <>
+                Platform oversight,
+                <br />
+                <span>by the numbers.</span>
+              </>
+            ) : (
+              <>
+                See what
+                <br />
+                <span>actually works.</span>
+              </>
+            )}
           </h1>
           <p>
-            This page measures recommendation quality using user feedback and
-            administrator review decisions — not the AI grading itself.
+            {isAdmin
+              ? "Aggregated governance metrics across all users: review turnaround, overrides, rejections, and real-world outcomes."
+              : "This page measures recommendation quality using user feedback and administrator review decisions — not the AI grading itself."}
           </p>
         </div>
         <div className="intro-side-card">
           <span className="step-label">HOW RATES ARE CALCULATED</span>
           <strong>Based on saved human signals</strong>
           <p>
-            Helpful rate uses your feedback. Worked rate uses outcome feedback.
+            Helpful rate uses user feedback. Worked rate uses outcome feedback.
             AI approval rate uses admin review decisions. Empty metrics show
-            “No data”.
+            &quot;No data&quot;.
           </p>
           <button type="button" className="ghost-link-btn" onClick={onRefresh}>
             Refresh data <span aria-hidden="true">&rarr;</span>
@@ -111,7 +123,7 @@ function QualityDashboard({
       </section>
 
       {status === "loading" ? (
-        <div className="quality-state">Loading quality data…</div>
+        <div className="quality-state">Loading quality data...</div>
       ) : status === "error" ? (
         <div className="quality-state quality-state--error" role="alert">
           {error || "Could not load quality data."}
@@ -122,7 +134,7 @@ function QualityDashboard({
             <article className="quality-summary-card">
               <span className="step-label">SAVED RUNS</span>
               <strong>{data?.total_runs ?? 0}</strong>
-              <span>Analyses in your history</span>
+              <span>{isAdmin ? "Total analyses across users" : "Analyses in your history"}</span>
             </article>
             <article className="quality-summary-card">
               <span className="step-label">FEEDBACK GIVEN</span>
@@ -130,9 +142,15 @@ function QualityDashboard({
               <span>{feedback.without_feedback ?? 0} runs without feedback</span>
             </article>
             <article className="quality-summary-card">
-              <span className="step-label">AVERAGE TIME</span>
-              <strong>{formatMs(data?.average_duration_ms)}</strong>
-              <span>Per completed analysis</span>
+              <span className="step-label">{isAdmin ? "AVG REVIEW TURNAROUND" : "AVERAGE TIME"}</span>
+              <strong>
+                {isAdmin
+                  ? formatMs(reviews.average_review_time_ms)
+                  : formatMs(data?.average_duration_ms)}
+              </strong>
+              <span>
+                {isAdmin ? "Submission to admin decision" : "Per completed analysis"}
+              </span>
             </article>
             <article className="quality-summary-card">
               <span className="step-label">MEMORY USED</span>
@@ -156,13 +174,13 @@ function QualityDashboard({
             <RateDial
               label="AI APPROVAL RATE"
               value={reviews.ai_approval_rate}
-              detail={`${reviews.ai_approved ?? 0} AI approved / ${reviews.manual_published ?? 0} manual`}
+              detail={`${reviews.ai_approved ?? 0} AI approved / ${(reviews.edited_approved ?? 0) + (reviews.manual_published ?? 0)} edited/manual`}
               tone="amber"
             />
             <RateDial
               label="MANUAL OVERRIDE"
               value={reviews.manual_override_rate}
-              detail="Admin rewrote the recommendation"
+              detail="Admin edited or rewrote the recommendation"
               tone="rose"
             />
             <RateDial
@@ -202,7 +220,10 @@ function QualityDashboard({
               subtitle="REVIEW QUEUE"
               rows={[
                 { label: "AI approved", value: reviews.ai_approved ?? 0, tone: "green" },
+                { label: "Edited & approved", value: reviews.edited_approved ?? 0, tone: "mint" },
                 { label: "Manual published", value: reviews.manual_published ?? 0, tone: "amber" },
+                { label: "Clarification requested", value: reviews.needs_clarification ?? 0, tone: "amber" },
+                { label: "Rejected", value: reviews.rejected ?? 0, tone: "rose" },
                 { label: "Direct approved", value: reviews.direct_approved ?? 0, tone: "mint" },
                 { label: "Pending", value: reviews.pending ?? 0, tone: "slate" },
               ]}

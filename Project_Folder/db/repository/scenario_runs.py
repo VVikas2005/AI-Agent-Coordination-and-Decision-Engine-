@@ -164,19 +164,30 @@ def save_scenario_run(
     return document
 
 
+_UNAPPROVED_MESSAGES = {
+    "pending_review": "Waiting for administrator review.",
+    "needs_clarification": "Administrator requested clarification before publishing.",
+    "rejected": "This recommendation was rejected by an administrator.",
+}
+
+
 def _sanitize_run_for_user(document: dict[str, Any]) -> dict[str, Any]:
-    """Ensure pending or manually-overridden runs never expose unapproved AI drafts."""
+    """Ensure unapproved or manually-overridden runs never expose unapproved AI drafts."""
     doc = dict(document)
     review_status = doc.get("review_status") or "approved"
-    is_pending = review_status == "pending_review"
-    doc["status"] = "pending_review" if is_pending else "approved"
+    if review_status not in {"pending_review", "approved", "needs_clarification", "rejected"}:
+        review_status = "approved"
+    is_unapproved = review_status != "approved"
+    doc["status"] = review_status
     if doc.get("review_id") and not doc.get("id"):
         doc["id"] = str(doc["review_id"])
     doc["requires_approval"] = bool(
-        doc.get("requires_approval") or is_pending or doc.get("approval_reason")
+        doc.get("requires_approval") or is_unapproved or doc.get("approval_reason")
     )
-    if is_pending:
-        doc["recommendation"] = "Waiting for administrator review."
+    if is_unapproved:
+        doc["recommendation"] = _UNAPPROVED_MESSAGES.get(
+            review_status, "Waiting for administrator review."
+        )
         if "agents" in doc:
             doc["agents"] = []
         if "report" in doc:
@@ -326,17 +337,29 @@ def publish_run_review(
     *,
     review_action: str,
     recommendation: Optional[str] = None,
+    review_status: str = "approved",
+    review_note: Optional[str] = None,
+    reviewed_by_username: Optional[str] = None,
+    reviewed_at: Optional[datetime] = None,
 ) -> bool:
     """Apply an administrator review decision to the stored scenario run."""
     updates: dict[str, Any] = {
-        "review_status": "approved",
+        "review_status": review_status,
         "review_action": review_action,
     }
+    if review_note is not None:
+        updates["review_note"] = review_note
+    if reviewed_by_username is not None:
+        updates["reviewed_by_username"] = reviewed_by_username
+    if reviewed_at is not None:
+        updates["reviewed_at"] = reviewed_at
     if review_action == "manual" and recommendation is not None:
         updates["recommendation"] = recommendation
         updates["agents"] = []
         updates["agent_count"] = 0
         updates["report"] = {}
+    elif review_action == "edit_approve" and recommendation is not None:
+        updates["recommendation"] = recommendation
     try:
         result = get_collection(COLLECTION).update_one(
             {"run_id": run_id},

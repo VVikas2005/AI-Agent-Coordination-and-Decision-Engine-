@@ -2649,3 +2649,29 @@
 .evidence-sources { margin-top:12px; padding-top:12px; border-top:1px solid #e7eeea; }
 .evidence-sources ul { margin:8px 0 0; padding-left:18px; color:#5f7068; font-size:11px; line-height:1.6; }
 @media (max-width: 800px) { .report-grid { grid-template-columns:1fr; } .recommendation-head-row { flex-direction:column; } }
+
+/* Admin governance extensions */
+.review-meta-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.review-draft-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.review-draft-head strong { margin: 0; }
+.review-prefill-btn { padding: 0; font-size: 13px; }
+.review-actions--governance { flex-wrap: wrap; }
+.review-actions .review-edit { background: #3f6a57; }
+.review-actions .review-edit:hover:not(:disabled) { background: #345746; }
+.review-actions .review-clarify { background: #8a6a2f; }
+.review-actions .review-clarify:hover:not(:disabled) { background: #755724; }
+.review-actions .review-reject { background: #8a3f3b; }
+.review-actions .review-reject:hover:not(:disabled) { background: #743432; }
+.report-badge--bad { background: #fbf1f0; color: #8a3f3b; border-color: #efd3d1; }
+.pending-state--rejected { border-color: #efd3d1; background: #fffaf9; }
+.pending-state--needs_clarification { border-color: #efe2bf; background: #fffdf7; }
+.admin-filter-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.audit-trail-list { margin: 0; padding-left: 20px; display: grid; gap: 10px; }
+.audit-trail-list li { color: #41524b; font-size: 13px; line-height: 1.6; }
+.audit-trail-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.audit-trail-transition { display: inline-block; margin-top: 2px; color: #6b7c74; font-size: 12px; }
+.audit-trail-list p { margin: 4px 0 0; }
+@media (max-width: 720px) {
+  .review-meta-right { align-items: flex-start; }
+  .review-draft-head { flex-direction: column; align-items: flex-start; }
+}

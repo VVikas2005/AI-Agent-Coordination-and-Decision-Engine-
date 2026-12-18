@@ -135,10 +135,35 @@ class MemoryMatch(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+ReviewStatus = Literal["pending_review", "approved", "needs_clarification", "rejected"]
+ReviewActionType = Literal[
+    "approve_ai",
+    "edit_approve",
+    "manual",
+    "request_info",
+    "reject",
+]
+
+
+class ReviewAuditEntry(BaseModel):
+    action: str
+    actor_id: str = ""
+    actor_username: str = ""
+    note: str = ""
+    from_status: str = ""
+    to_status: str = ""
+    timestamp: datetime
+
+    @field_validator("timestamp")
+    @classmethod
+    def timestamp_is_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 class ScenarioRunSummary(BaseModel):
     id: str | None = None
     run_id: str
-    status: Literal["pending_review", "approved"] = "approved"
+    status: ReviewStatus = "approved"
     scenario: str
     model: str
     recommendation: str
@@ -147,6 +172,10 @@ class ScenarioRunSummary(BaseModel):
     duration_ms: int | None = None
     approval_reason: str | None = None
     requires_approval: bool = False
+    review_action: str | None = None
+    review_note: str | None = None
+    reviewed_by_username: str | None = None
+    reviewed_at: datetime | None = None
     memory_used: list[str] = Field(default_factory=list)
     memory_matches: list[MemoryMatch] = Field(default_factory=list)
     feedback: RunFeedback | None = None
@@ -165,6 +194,13 @@ class ScenarioRunSummary(BaseModel):
         """MongoDB returns naive datetimes that are stored in UTC."""
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
+    @field_validator("reviewed_at")
+    @classmethod
+    def reviewed_at_is_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
 
 class ScenarioRunDetail(ScenarioRunSummary):
     agents: list[AgentAnalysisResponse]
@@ -175,13 +211,17 @@ class ScenarioRunDetail(ScenarioRunSummary):
 
 class ScenarioSubmissionResponse(BaseModel):
     id: str
-    status: Literal["pending_review", "approved"]
+    status: ReviewStatus
     scenario: str
     model: str
     recommendation: str | None
     agents: list[AgentAnalysisResponse]
     requires_approval: bool = False
     approval_reason: str | None
+    review_action: str | None = None
+    review_note: str | None = None
+    reviewed_by_username: str | None = None
+    reviewed_at: datetime | None = None
     run_id: str | None = None
     memory_used: list[str] = Field(default_factory=list)
     memory_matches: list[MemoryMatch] = Field(default_factory=list)
@@ -197,15 +237,30 @@ class ScenarioSubmissionResponse(BaseModel):
         default_factory=ConfidenceAssessment
     )
 
+    @field_validator("reviewed_at")
+    @classmethod
+    def submission_reviewed_at_is_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
 
 class AdminReviewItem(BaseModel):
     id: str
     username: str
     scenario: str
     model: str
+    status: ReviewStatus = "pending_review"
+    run_id: str | None = None
     draft_recommendation: str
+    final_recommendation: str | None = None
     agents: list[AgentAnalysisResponse]
     approval_reason: str
+    review_action: str | None = None
+    review_note: str | None = None
+    reviewed_by_username: str | None = None
+    reviewed_at: datetime | None = None
+    audit_log: list[ReviewAuditEntry] = Field(default_factory=list)
     created_at: datetime
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
     report: dict[str, Any] = Field(default_factory=dict)
@@ -219,24 +274,38 @@ class AdminReviewItem(BaseModel):
     def created_at_is_utc(cls, value: datetime) -> datetime:
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
+    @field_validator("reviewed_at")
+    @classmethod
+    def admin_reviewed_at_is_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
 
 class ReviewActionRequest(BaseModel):
-    action: Literal["approve_ai", "manual"]
+    action: ReviewActionType
     recommendation: str | None = Field(default=None, max_length=4000)
+    note: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
-    def require_manual_recommendation(self) -> "ReviewActionRequest":
+    def validate_action_fields(self) -> "ReviewActionRequest":
         if self.recommendation is not None:
             self.recommendation = self.recommendation.strip()
-        if self.action == "manual" and not self.recommendation:
-            raise ValueError("A manual recommendation is required.")
+        if self.note is not None:
+            self.note = self.note.strip()
+        if self.action in {"manual", "edit_approve"} and not self.recommendation:
+            raise ValueError("A recommendation is required for manual or edited approval.")
+        if self.action in {"request_info", "reject"} and not self.note:
+            raise ValueError("A governance note is required when requesting info or rejecting.")
         return self
 
 
 class ReviewActionResponse(BaseModel):
     id: str
-    status: Literal["approved"]
-    recommendation: str
+    status: ReviewStatus
+    review_action: ReviewActionType
+    recommendation: str | None = None
+    review_note: str | None = None
 
 
 class RunFeedbackRequest(BaseModel):

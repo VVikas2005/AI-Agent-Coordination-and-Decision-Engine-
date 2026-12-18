@@ -718,19 +718,36 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       )}
                     </div>
                   </div>
-                ) : result?.status === "pending_review" ? (
+                ) : result?.status && result.status !== "approved" ? (
                   <>
-                    <div className="pending-state" role="status">
-                      <span className="pending-icon" aria-hidden="true">!</span>
-                      <h3>Waiting for administrator review</h3>
+                    <div className={`pending-state pending-state--${result.status}`} role="status">
+                      <span className="pending-icon" aria-hidden="true">{result.status === "rejected" ? "×" : "!"}</span>
+                      <h3>
+                        {result.status === "needs_clarification"
+                          ? "Clarification requested by administrator"
+                          : result.status === "rejected"
+                            ? "Recommendation rejected"
+                            : "Waiting for administrator review"}
+                      </h3>
                       <p>
-                        {result.approval_reason ||
-                          "This decision needs an additional review."}
+                        {result.review_note ||
+                          result.approval_reason ||
+                          (result.status === "needs_clarification"
+                            ? "An administrator requested more information before publishing a recommendation."
+                            : result.status === "rejected"
+                              ? "An administrator rejected this draft recommendation."
+                              : "This decision needs an additional review.")}
                       </p>
                       <p className="pending-note">
-                        The recommendation will appear here after an admin
-                        approves the AI draft or publishes a manual recommendation.
+                        {result.status === "needs_clarification"
+                          ? "Update the scenario with the requested details and resubmit, or wait for an administrator to take further action."
+                          : result.status === "rejected"
+                            ? "Review the governance note above. You can submit a revised scenario if needed."
+                            : "The recommendation will appear here after an admin approves the AI draft or publishes a manual recommendation."}
                       </p>
+                      {result.reviewed_by_username ? (
+                        <p className="pending-note">Reviewed by {result.reviewed_by_username}.</p>
+                      ) : null}
                     </div>
                     <EvidencePanel evidence={result.evidence} />
                   </>
@@ -742,9 +759,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         <div className="report-badges">
                           {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
                           {result.confidence ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
-                          <span className={`report-badge ${result.status === "pending_review" ? "report-badge--warn" : "report-badge--ok"}`}>
-                            Human review: {result.status === "pending_review" ? "Pending" : (result.requires_approval || result.approval_reason ? "Approved" : "NO")}
+                          <span className={`report-badge ${result.requires_approval || result.approval_reason ? "report-badge--warn" : "report-badge--ok"}`}>
+                            Human review: {result.requires_approval || result.approval_reason ? "Required" : "Not required"}
                           </span>
+                          {result.review_action ? <span className="report-badge report-badge--ok">Review: {String(result.review_action).replaceAll('_', ' ')}</span> : null}
                         </div>
                       </div>
                       <p>{cleanText(result.recommendation)}</p>
@@ -753,6 +771,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           Saved to MongoDB &middot; {result.run_id}
                         </p>
                       )}
+                      {result.review_note ? (
+                        <p className="run-reference">Governance note: {result.review_note}</p>
+                      ) : null}
                       {result.memory_matches?.length > 0 ? (
                         <div className="memory-reference memory-reference-panel">
                           <p className="memory-reference-title">

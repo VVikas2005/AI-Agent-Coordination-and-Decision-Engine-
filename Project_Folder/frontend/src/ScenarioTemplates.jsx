@@ -58,7 +58,7 @@ function TemplateFields({ template, values, onChange, onBuild, disabled }) {
         <span className="template-build-note">
           {touched && missingRequired
             ? "Fill in the required fields first."
-            : "Fills the scenario box below. You can edit it afterwards."}
+            : "Builds a readable scenario in the box below. You can edit it afterwards."}
         </span>
       </div>
     </div>

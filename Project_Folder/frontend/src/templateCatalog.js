@@ -70,13 +70,59 @@ export const SCENARIO_TEMPLATES = [
   }),
 ];
 
+function cleanValue(value) {
+  return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+function withPeriod(text) {
+  const value = cleanValue(text);
+  if (!value) return "";
+  return /[.!?]$/.test(value) ? value : `${value}.`;
+}
+
+function lowerFirst(text) {
+  const value = cleanValue(text);
+  return value ? value.charAt(0).toLowerCase() + value.slice(1) : "";
+}
+
+function articleFor(text) {
+  return /^[aeiou]/i.test(cleanValue(text)) ? "an" : "a";
+}
+
 export function buildScenarioText(template, values) {
-  const lines = [`Decision type: ${template.label}`];
+  const label = template.label.toLowerCase();
+  const parts = [`This is ${articleFor(label)} ${label} scenario.`];
+
   template.fields.forEach((field) => {
-    const value = String(values[field.key] || "").trim();
-    if (value) {
-      lines.push(`${field.label}: ${value}`);
+    const value = cleanValue(values[field.key]);
+    if (!value) return;
+
+    switch (field.key) {
+      case "goal": {
+        const goal = /^to\s/i.test(value) ? value : `to ${lowerFirst(value)}`;
+        parts.push(withPeriod(`The objective is ${goal}`));
+        break;
+      }
+      case "deadline":
+        parts.push(withPeriod(`The deadline is ${value}`));
+        break;
+      case "budget":
+        parts.push(withPeriod(`The budget is ${value}`));
+        break;
+      case "facts":
+        parts.push(withPeriod(`We know that ${lowerFirst(value)}`));
+        break;
+      case "constraints":
+        parts.push(withPeriod(`The constraints that must be respected are ${value}`));
+        break;
+      case "stakeholders":
+        parts.push(withPeriod(`The affected stakeholders are ${value}`));
+        break;
+      default:
+        parts.push(withPeriod(`The ${field.label.toLowerCase()} is ${value}`));
+        break;
     }
   });
-  return lines.join("\n");
+
+  return parts.join(" ");
 }

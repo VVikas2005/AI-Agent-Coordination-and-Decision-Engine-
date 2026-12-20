@@ -362,44 +362,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setError("");
   }
 
-  async function runAnalysis(text) {
-    const submittedScenario = String(text || "").trim();
-    if (!submittedScenario || isAnalyzing) return;
-
-    setError("");
-    setResult(null);
-    setShowAllAgents(false);
-    setSelectedAgentOutput("");
-    setSelectedRunId(null);
-    setIsAnalyzing(true);
-
-    try {
-      const response = await apiRequest("/api/scenarios/analyze", token, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenario: submittedScenario }),
-      });
-      setResult(response);
-      setSelectedRunId(response.run_id || null);
-      setSelectedAgentOutput(response.agents?.[0]?.id || "");
-      setFeedbackNote("");
-      setFeedbackMessage("");
-      await loadHistory(historyQuery);
-    } catch (analysisError) {
-      setError(errorMessage(analysisError));
-    } finally {
-      setIsAnalyzing(false);
-    }
-  }
-
-  function handleSubmit(event) {
-    event.preventDefault();
-    void runAnalysis(scenario);
-  }
-
-  async function buildFromTemplate(text) {
+  function buildFromTemplate(text) {
     setScenario(text);
-    await runAnalysis(text);
+    setResult(null);
+    setSelectedRunId(null);
+    setError("");
   }
 
   useEffect(() => {
@@ -481,7 +448,36 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingScenarioId, token]);
 
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const submittedScenario = scenario.trim();
+    if (!submittedScenario || isAnalyzing) return;
 
+    setError("");
+    setResult(null);
+    setShowAllAgents(false);
+    setSelectedAgentOutput("");
+    setSelectedRunId(null);
+    setIsAnalyzing(true);
+
+    try {
+      const response = await apiRequest("/api/scenarios/analyze", token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario: submittedScenario }),
+      });
+      setResult(response);
+      setSelectedRunId(response.run_id || null);
+      setSelectedAgentOutput(response.agents?.[0]?.id || "");
+      setFeedbackNote("");
+      setFeedbackMessage("");
+      await loadHistory(historyQuery);
+    } catch (analysisError) {
+      setError(errorMessage(analysisError));
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
 
   const navItems = [
     { id: "workspace", label: "Workspace" },

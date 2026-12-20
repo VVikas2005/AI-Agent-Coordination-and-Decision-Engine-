@@ -36,6 +36,15 @@ class ScenarioAnalysisRequest(BaseModel):
         return scenario
 
 
+class ScenarioEnhanceResponse(BaseModel):
+    enhanced_scenario: str
+    facts: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    missing_information: list[str] = Field(default_factory=list)
+    model: str
+    note: str = ""
+
+
 class EvidenceItem(BaseModel):
     """One traceable claim with stable ID and verification status."""
 

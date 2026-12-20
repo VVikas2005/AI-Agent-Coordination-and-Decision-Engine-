@@ -13,6 +13,7 @@ from backend.api.schemas.scenarios import (
     AgentProfileResponse,
     RunFeedbackRequest,
     ScenarioAnalysisRequest,
+    ScenarioEnhanceResponse,
     ScenarioRunDetail,
     ScenarioRunSummary,
     ScenarioSubmissionResponse,
@@ -27,6 +28,7 @@ from backend.llm.ollama_client import (
 )
 from backend.quality import combine_quality
 from backend.workflow.scenario_analysis import analyze_scenario
+from backend.workflow.scenario_enhancement import enhance_scenario_text
 from db.mongo import StorageError
 from db.repository import scenario_runs
 
@@ -79,6 +81,38 @@ def list_agents() -> list[AgentProfileResponse]:
         AgentProfileResponse(id=role.id, name=role.name, focus=role.focus)
         for role in AGENT_ROLES
     ]
+
+
+@router.post("/scenarios/enhance", response_model=ScenarioEnhanceResponse)
+async def enhance_scenario_route(
+    request: ScenarioAnalysisRequest,
+    user: dict[str, str] = Depends(get_current_user),
+) -> ScenarioEnhanceResponse:
+    """Rewrite a scenario clearly without adding facts or recommending a decision."""
+    del user  # Authenticated endpoint; no user-specific storage is needed.
+    try:
+        enhanced = await enhance_scenario_text(request.scenario, ollama_client)
+    except OllamaUnavailable as error:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Ollama is unavailable at {ollama_client.base_url}. "
+                "Start Ollama and try again."
+            ),
+        ) from error
+    except OllamaHTTPError as error:
+        if error.status_code == 404:
+            detail = (
+                f"Ollama could not find model '{ollama_client.model}'. "
+                f"Pull it with `ollama pull {ollama_client.model}`."
+            )
+        else:
+            detail = str(error)
+        raise HTTPException(status_code=502, detail=detail) from error
+    except OllamaResponseError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    return ScenarioEnhanceResponse(**enhanced, model=ollama_client.model)
 
 
 @router.post(

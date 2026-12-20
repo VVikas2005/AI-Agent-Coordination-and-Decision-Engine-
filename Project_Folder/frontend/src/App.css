@@ -264,6 +264,50 @@
   font-size: 10px;
 }
 
+.enhance-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.enhance-button {
+  min-height: 34px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #b9d4c6;
+  border-radius: 8px;
+  color: #24674f;
+  background: #f7fbf9;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.enhance-button:hover:not(:disabled) {
+  background: #eaf5ef;
+  border-color: #8fbcaa;
+}
+
+.enhance-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.enhance-note {
+  color: #5f726a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .submit-button {
   width: 100%;
   min-height: 47px;

@@ -260,6 +260,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [showAllAgents, setShowAllAgents] = useState(false);
   const [selectedAgentOutput, setSelectedAgentOutput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isEnhancing, setIsEnhancing] = useState(false);
+  const [enhancementNote, setEnhancementNote] = useState("");
   const [error, setError] = useState("");
   const [backendStatus, setBackendStatus] = useState("checking");
   const [backendMessage, setBackendMessage] = useState("");
@@ -360,6 +362,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setResult(null);
     setSelectedRunId(null);
     setError("");
+    setEnhancementNote("");
   }
 
   function buildFromTemplate(text) {
@@ -367,6 +370,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setResult(null);
     setSelectedRunId(null);
     setError("");
+    setEnhancementNote("");
   }
 
   useEffect(() => {
@@ -447,6 +451,31 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingScenarioId, token]);
+
+  async function enhanceScenario() {
+    const text = scenario.trim();
+    if (!text || isEnhancing || isAnalyzing) return;
+
+    setError("");
+    setIsEnhancing(true);
+    try {
+      const response = await apiRequest("/api/scenarios/enhance", token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenario: text }),
+      });
+      setScenario(response.enhanced_scenario || text);
+      setEnhancementNote(
+        response.note || "AI-enhanced wording. Review it before running the agents."
+      );
+      setResult(null);
+      setSelectedRunId(null);
+    } catch (enhanceError) {
+      setError(errorMessage(enhanceError));
+    } finally {
+      setIsEnhancing(false);
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -619,7 +648,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       values={templateValues}
                       onChange={setTemplateValues}
                       onBuild={buildFromTemplate}
-                      disabled={isAnalyzing}
+                      disabled={isAnalyzing || isEnhancing}
                     />
                   )}
 
@@ -638,10 +667,33 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       setResult(null);
                       setSelectedRunId(null);
                       setError("");
+                      setEnhancementNote("");
                     }}
-                    disabled={isAnalyzing}
+                    disabled={isAnalyzing || isEnhancing}
                     required
                   />
+                  <div className="enhance-row">
+                    <button
+                      className="enhance-button"
+                      type="button"
+                      onClick={enhanceScenario}
+                      disabled={
+                        isAnalyzing || isEnhancing || scenario.trim().length < 3
+                      }
+                    >
+                      {isEnhancing ? (
+                        <>
+                          <span className="button-spinner" aria-hidden="true" />
+                          Enhancing scenario...
+                        </>
+                      ) : (
+                        "Enhance with AI"
+                      )}
+                    </button>
+                    {enhancementNote ? (
+                      <span className="enhance-note">{enhancementNote}</span>
+                    ) : null}
+                  </div>
                   <div className="input-meta">
                     <span>
                       {selectedTemplate

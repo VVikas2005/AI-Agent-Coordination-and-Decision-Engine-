@@ -53,12 +53,12 @@ function TemplateFields({ template, values, onChange, onBuild, disabled }) {
           onClick={build}
           disabled={disabled || missingRequired}
         >
-          Build scenario <span aria-hidden="true">&rarr;</span>
+          Build &amp; analyze <span aria-hidden="true">&rarr;</span>
         </button>
         <span className="template-build-note">
           {touched && missingRequired
             ? "Fill in the required fields first."
-            : "Fills the scenario box below. You can edit it afterwards."}
+            : "Runs the five agents now. The text stays editable so you can refine and rerun."}
         </span>
       </div>
     </div>

@@ -132,6 +132,7 @@ def _normalize_plan(
         "scenario_summary": as_text(raw.get("scenario_summary") or understanding.get("summary")),
         "primary_objective": as_text(raw.get("primary_objective") or raw.get("objective"), as_text(understanding.get("decision_question"), scenario)),
         "secondary_objectives": as_list(raw.get("secondary_objectives")),
+        "problem_statement": as_text(raw.get("problem_statement") or raw.get("main_problem")),
         "explicit_facts": _dedupe(explicit_facts),
         "assumptions": as_list(raw.get("assumptions")),
         "constraints": _dedupe(constraints),
@@ -147,6 +148,7 @@ def _normalize_plan(
         "missing_information": as_list(raw.get("missing_information")),
         "evidence_needed": as_list(raw.get("evidence_needed")),
         "risks": as_list(raw.get("risks")),
+        "possible_consequences": as_list(raw.get("possible_consequences")),
         "success_criteria": as_list(raw.get("success_criteria")),
         "execution_plan": as_list(raw.get("execution_plan")),
     }
@@ -204,6 +206,7 @@ def _normalize_research(raw: dict[str, Any]) -> dict[str, Any]:
     return {
         "known_evidence": as_list(raw.get("known_evidence") or raw.get("facts")),
         "missing_information": missing,
+        "possible_strategies": as_list(raw.get("possible_strategies")),
         "research_findings": findings,
         "unverified_claims": as_list(raw.get("unverified_claims")),
         "assumptions": as_list(raw.get("assumptions")),
@@ -219,7 +222,7 @@ def _normalize_analysis(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, 
         if not isinstance(opt, dict):
             text = as_text(opt)
             if text:
-                options.append({"name": text, "description": "", "benefits": [], "disadvantages": [], "risks": [], "prerequisites": [], "dependencies": [], "estimated_cost": "Unknown", "cost_amount": None, "cost_status": "unknown", "cost_basis": "Not stated", "time_required": "Unknown", "time_basis": "Not stated", "feasibility": "Unknown", "constraint_violations": [], "evidence_used": [], "confidence": "low"})
+                options.append({"name": text, "description": "", "benefits": [], "disadvantages": [], "risks": [], "prerequisites": [], "dependencies": [], "estimated_cost": "Unknown", "cost_amount": None, "cost_status": "unknown", "cost_basis": "Not stated", "time_required": "Unknown", "time_basis": "Not stated", "feasibility": "Unknown", "expected_impact": "", "constraint_violations": [], "evidence_used": [], "confidence": "low"})
             continue
         risks = []
         for r in (opt.get("risks") or []):
@@ -250,12 +253,20 @@ def _normalize_analysis(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, 
             "time_required": as_text(opt.get("time_required") or opt.get("timeline"), "Unknown"),
             "time_basis": as_text(opt.get("time_basis") or opt.get("time_evidence"), "Not stated"),
             "feasibility": as_text(opt.get("feasibility"), "Unknown"),
+            "expected_impact": as_text(opt.get("expected_impact") or opt.get("impact_summary")),
             "constraint_violations": as_list(opt.get("constraint_violations") or opt.get("violates_constraints")),
             "evidence_used": as_list(opt.get("evidence_used") or opt.get("evidence")),
             "confidence": as_text(opt.get("confidence"), "medium").lower(),
         })
     matrix = build_decision_matrix(options, plan.get("evaluation_criteria") or [], plan)
     return {
+        "problem_statement": as_text(raw.get("problem_statement")),
+        "root_causes": as_list(raw.get("root_causes")),
+        "immediate_risks": as_list(raw.get("immediate_risks")),
+        "long_term_risks": as_list(raw.get("long_term_risks")),
+        "dependencies": as_list(raw.get("dependencies")),
+        "assumptions": as_list(raw.get("assumptions")),
+        "missing_information": as_list(raw.get("missing_information")),
         "options": options,
         "comparison_summary": as_text(raw.get("comparison_summary")),
         "cost_benefit_analysis": as_text(raw.get("cost_benefit_analysis")),
@@ -315,6 +326,7 @@ def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
         "selected_option": as_text(raw.get("selected_option") or raw.get("decision")),
         "decision": as_text(raw.get("decision") or raw.get("recommendation")),
         "reason": as_text(raw.get("reason") or raw.get("justification")),
+        "trade_offs": as_list(raw.get("trade_offs")),
         "alternatives_considered": alts,
         "facts_used": as_list(raw.get("facts_used")),
         "assumptions": as_list(raw.get("assumptions")),
@@ -328,6 +340,7 @@ def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
         "decision_triggers": as_list(raw.get("decision_triggers") or raw.get("trigger")),
         "next_steps": as_list(raw.get("next_steps") or raw.get("next_step")),
         "contingency_plan": as_list(raw.get("contingency_plan") or raw.get("contingency")),
+        "expected_outcomes": as_list(raw.get("expected_outcomes")),
         "constraint_check": as_list(raw.get("constraint_check")),
         "violates_mandatory_constraints": as_bool(raw.get("violates_mandatory_constraints"), default=False),
         "human_review_required": human_review,
@@ -357,9 +370,27 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
             for a in (decision.get("alternatives_considered") or [])
             if isinstance(a, dict) and a.get("name")
         ]
+    scenario_understanding = as_text(raw.get("scenario_understanding") or plan.get("scenario_summary"))
+    if not scenario_understanding:
+        facts = as_list(plan.get("explicit_facts"))
+        scenario_understanding = (
+            f"Objective: {as_text(plan.get('objective'))}. "
+            f"Key facts: {'; '.join(facts[:4]) if facts else 'No explicit facts extracted.'}"
+        ).strip()
+    problem_identification = as_text(raw.get("problem_identification") or plan.get("problem_statement") or plan.get("objective"))
+    root_causes = as_list(raw.get("root_cause_analysis") or raw.get("root_causes"))
+    immediate_risks = as_list(raw.get("immediate_risks"))
+    long_term_risks = as_list(raw.get("long_term_risks"))
+    expected_outcomes = as_list(raw.get("expected_outcomes") or decision.get("expected_outcomes"))
+    trade_offs = as_list(raw.get("trade_offs") or decision.get("trade_offs"))
     return {
         "executive_summary": as_text(raw.get("executive_summary")),
+        "scenario_understanding": scenario_understanding,
         "original_objective": as_text(raw.get("original_objective") or plan.get("objective")),
+        "problem_identification": problem_identification,
+        "root_cause_analysis": root_causes,
+        "immediate_risks": immediate_risks,
+        "long_term_risks": long_term_risks,
         "planning_summary": as_text(raw.get("planning_summary")),
         "research_summary": as_text(raw.get("research_summary")),
         "evidence_and_sources": as_list(raw.get("evidence_and_sources")),
@@ -369,9 +400,11 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
         "risk_assessment": as_text(raw.get("risk_assessment")),
         "final_recommendation": recommendation,
         "decision_justification": as_text(raw.get("decision_justification") or decision.get("reason")),
+        "trade_offs": trade_offs,
         "rejected_alternatives": rejected,
         "implementation_roadmap": as_list(raw.get("implementation_roadmap") or decision.get("next_steps")),
         "contingency_plan": as_list(raw.get("contingency_plan") or decision.get("contingency_plan")),
+        "expected_outcomes": expected_outcomes,
         "assumptions_and_limitations": as_list(raw.get("assumptions_and_limitations") or decision.get("assumptions")),
         "human_review": hr_text,
         "final_conclusion": as_text(raw.get("final_conclusion")),
@@ -381,6 +414,7 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
 def _render_plan(plan: dict[str, Any]) -> str:
     lines = [
         f"Scenario summary: {plan.get('scenario_summary','')}",
+        f"Problem: {plan.get('problem_statement','')}",
         f"Objective: {plan.get('objective','')}",
         f"Decision type: {plan.get('decision_type','')}",
         f"Domain (model-labelled): {plan.get('scenario_domain','')}",
@@ -392,16 +426,16 @@ def _render_plan(plan: dict[str, Any]) -> str:
         _render_list(plan.get("constraints", [])),
         "Mandatory constraints:",
         _render_list(plan.get("mandatory_constraints", []) or plan.get("constraints", [])),
-        "Available resources:",
-        _render_list(plan.get("available_resources", [])),
+        "Stakeholders:",
+        _render_list(plan.get("stakeholders", [])),
         "Evaluation criteria:",
         _render_list([f"{c['name']} ({round(float(c.get('weight',0))*100)}%): {c.get('reason','')}".strip() for c in plan.get("evaluation_criteria", [])]),
         "Tasks:",
         _render_list([f"{t.get('task')} [owner: {t.get('owner_agent') or 'unassigned'}, priority: {t.get('priority')}, depends_on: {', '.join(t.get('depends_on') or []) or 'none'}]" for t in plan.get("tasks", [])]),
         "Missing information:",
         _render_list(plan.get("missing_information", [])),
-        "Evidence needed:",
-        _render_list(plan.get("evidence_needed", [])),
+        "Possible consequences:",
+        _render_list(plan.get("possible_consequences", [])),
         "Success criteria:",
         _render_list(plan.get("success_criteria", [])),
     ]
@@ -436,9 +470,10 @@ def _render_analysis(analysis: dict[str, Any]) -> str:
             f"Disadvantages: {'; '.join(opt.get('disadvantages', [])) or 'None'}\n"
             f"Risks: {'; '.join(risks) or 'None'}\n"
             f"Prerequisites: {'; '.join(opt.get('prerequisites', [])) or 'None stated'}\n"
-            f"Cost: {opt.get('estimated_cost')} (status: {opt.get('cost_status') or 'unknown'}; basis: {opt.get('cost_basis') or 'not stated'})\n"
-            f"Time: {opt.get('time_required')} (basis: {opt.get('time_basis') or 'not stated'})\n"
+            f"Cost: {opt.get('estimated_cost')} (basis: {opt.get('cost_basis') or 'not stated'})\n"
+            f"Time: {opt.get('time_required')}\n"
             f"Feasibility: {opt.get('feasibility')}\n"
+            f"Expected impact: {opt.get('expected_impact') or 'Not stated'}\n"
             f"Constraint violations: {'; '.join(opt.get('constraint_violations', [])) or 'None recorded'}\n"
             f"Confidence: {opt.get('confidence')}"
         )
@@ -447,6 +482,10 @@ def _render_analysis(analysis: dict[str, Any]) -> str:
     for row in matrix.get("rows", []):
         matrix_lines.append(f"{row.get('name')}: weighted score {row.get('weighted_score')}")
     return "\n\n".join([
+        f"Problem: {analysis.get('problem_statement','')}",
+        "Root causes:\n" + _render_list(analysis.get("root_causes", [])),
+        "Immediate risks:\n" + _render_list(analysis.get("immediate_risks", [])),
+        "Long-term risks:\n" + _render_list(analysis.get("long_term_risks", [])),
         "Options:\n" + ("\n\n".join(blocks) if blocks else "- None"),
         "Decision matrix:\n" + _render_list(matrix_lines),
         f"Comparison: {analysis.get('comparison_summary','')}",
@@ -464,19 +503,17 @@ def _render_decision(decision: dict[str, Any]) -> str:
         f"Selected option: {decision.get('selected_option')}",
         f"Decision: {decision.get('decision')}",
         f"Reason: {decision.get('reason')}",
+        "Trade-offs:", _render_list(decision.get("trade_offs", [])),
         "Facts used:", _render_list(decision.get("facts_used", [])),
         "Assumptions:", _render_list(decision.get("assumptions", [])),
         "Missing information:", _render_list(decision.get("missing_information", [])),
         "Alternatives considered:", _render_list(alts),
         "Risks:", _render_list(decision.get("risks", [])),
         "Mitigations:", _render_list(decision.get("mitigations", [])),
-        "Existing conditions:", _render_list(decision.get("existing_conditions", [])),
-        "Conditions required before action:", _render_list(decision.get("conditions_required", [])),
-        "Reassessment triggers:", _render_list(decision.get("reassessment_triggers", [])),
-        "Contingency activation:", _render_list(decision.get("contingency_activation", [])),
         "Decision triggers:", _render_list(decision.get("decision_triggers", [])),
         "Next steps:", _render_list(decision.get("next_steps", [])),
         "Contingency plan:", _render_list(decision.get("contingency_plan", [])),
+        "Expected outcomes:", _render_list(decision.get("expected_outcomes", [])),
         f"Human review required: {'YES' if decision.get('human_review_required') else 'NO'}",
         f"Human review reason: {decision.get('human_review_reason')}",
         f"Confidence: {decision.get('confidence')}",
@@ -494,15 +531,28 @@ def _render_report(report: dict[str, Any]) -> str:
         f"Reassess if: {reassess}",
         "",
         f"Executive Summary: {report.get('executive_summary','')}",
+        f"Scenario Understanding: {report.get('scenario_understanding','')}",
         f"Original Objective: {report.get('original_objective','')}",
+        f"Problem Identification: {report.get('problem_identification','')}",
+        "Root Cause Analysis:",
+        _render_list(report.get("root_cause_analysis", [])),
+        "Immediate Risks:",
+        _render_list(report.get("immediate_risks", [])),
+        "Long-term Risks:",
+        _render_list(report.get("long_term_risks", [])),
+        f"Risk Assessment: {report.get('risk_assessment','')}",
+        f"Alternatives Comparison: {report.get('alternatives_comparison','')}",
+        f"Decision Matrix Summary: {report.get('decision_matrix_summary','')}",
         f"Final Recommendation: {report.get('final_recommendation','')}",
         f"Decision Justification: {report.get('decision_justification','')}",
+        "Trade-offs:",
+        _render_list(report.get("trade_offs", [])),
         "Implementation Roadmap:",
         _render_list(report.get("implementation_roadmap", [])),
         "Contingency Plan:",
         _render_list(report.get("contingency_plan", [])),
-        "Risks and Mitigation:",
-        as_text(report.get("risk_assessment")),
+        "Expected Outcomes:",
+        _render_list(report.get("expected_outcomes", [])),
         "Missing Information:",
         _render_list(report.get("missing_information", [])),
         "Assumptions and Limitations:",
@@ -513,11 +563,11 @@ def _render_report(report: dict[str, Any]) -> str:
 
 def _schema_hint(role_id: str) -> str:
     hints = {
-        "planning": '{"objective":"","scenario_summary":"","decision_type":"","scenario_domain":"","primary_objective":"","secondary_objectives":[],"explicit_facts":[],"assumptions":[],"constraints":[],"mandatory_constraints":[],"available_resources":[],"time_constraints":[],"stakeholders":[],"budget_amount":null,"budget_currency":null,"deadline":null,"evaluation_criteria":[{"name":"","weight":0.25,"reason":"","evidence_basis":""}],"tasks":[{"task":"","owner_agent":"","priority":"high","depends_on":[],"success_signal":""}],"missing_information":[],"evidence_needed":[],"risks":[],"success_criteria":[],"execution_plan":[]}',
-        "research": '{"known_evidence":[],"missing_information":[{"item":"","why_it_matters":"","how_to_verify":"","owner":"","priority":"medium"}],"research_findings":[{"finding":"","evidence_basis":"","confidence":"low","source_or_reference":"","status":"UNVERIFIED","origin":"Research Agent","independent_verification":"Not performed"}],"unverified_claims":[],"assumptions":[],"contradictions":[],"sources":[],"verification_actions":[],"research_limitations":""}',
-        "analysis": '{"options":[{"name":"","description":"","benefits":[],"disadvantages":[],"risks":[{"risk":"","likelihood":"medium","impact":"medium","severity":"medium","mitigation":""}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_amount":null,"cost_status":"unknown","cost_basis":"","time_required":"Unknown","time_basis":"","feasibility":"","constraint_violations":[],"evidence_used":[],"confidence":"medium"}],"comparison_summary":"","cost_benefit_analysis":"","feasibility_analysis":"","risk_comparison":"","recommended_direction":"","analysis_limitations":[]}',
-        "decision": '{"decision_status":"conditional","decision_outcome":"conditional","selected_option":"","decision":"","reason":"","alternatives_considered":[{"name":"","reason_not_selected":""}],"facts_used":[],"assumptions":[],"missing_information":[],"risks":[],"mitigations":[],"existing_conditions":[],"conditions_required":[],"reassessment_triggers":[],"contingency_activation":[],"decision_triggers":[],"next_steps":[],"contingency_plan":[],"constraint_check":[],"violates_mandatory_constraints":false,"human_review_required":true,"human_review_reason":"","confidence":"medium","evidence_confidence":"medium","direction_confidence":"medium","confidence_basis":[],"estimated_cost_amount":null,"budget_feasible":null,"deadline_feasible":null}',
-        "response": '{"executive_summary":"","scenario_summary":"","original_objective":"","planning_summary":"","research_summary":"","evidence_and_sources":[],"missing_information":[],"alternatives_comparison":"","decision_matrix_summary":"","risk_assessment":"","final_recommendation":"","decision_justification":"","rejected_alternatives":[],"implementation_roadmap":[],"contingency_plan":[],"assumptions_and_limitations":[],"uncertainty_statement":"","human_review":"","final_conclusion":"","confidence":"medium"}',
+        "planning": '{"objective":"","scenario_summary":"","problem_statement":"","decision_type":"","scenario_domain":"","primary_objective":"","secondary_objectives":[],"explicit_facts":[],"assumptions":[],"constraints":[],"mandatory_constraints":[],"available_resources":[],"time_constraints":[],"stakeholders":[],"budget_amount":null,"budget_currency":null,"deadline":null,"evaluation_criteria":[{"name":"","weight":0.25,"reason":""}],"tasks":[{"task":"","owner_agent":"","priority":"high","depends_on":[],"success_signal":""}],"missing_information":[],"evidence_needed":[],"risks":[],"possible_consequences":[],"success_criteria":[],"execution_plan":[]}',
+        "research": '{"known_evidence":[],"missing_information":[{"item":"","why_it_matters":"","how_to_verify":"","owner":"","priority":"medium"}],"possible_strategies":[],"research_findings":[{"finding":"","evidence_basis":"","confidence":"low","source_or_reference":"","status":"UNVERIFIED","origin":"Research Agent","independent_verification":"Not performed"}],"unverified_claims":[],"assumptions":[],"contradictions":[],"sources":[],"verification_actions":[],"research_limitations":""}',
+        "analysis": '{"problem_statement":"","root_causes":[],"immediate_risks":[],"long_term_risks":[],"dependencies":[],"assumptions":[],"missing_information":[],"options":[{"name":"","description":"","benefits":[],"disadvantages":[],"risks":[{"risk":"","likelihood":"medium","impact":"medium","severity":"medium","mitigation":""}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"","time_required":"Unknown","feasibility":"","expected_impact":"","evidence_used":[],"confidence":"medium"}],"comparison_summary":"","cost_benefit_analysis":"","feasibility_analysis":"","risk_comparison":"","recommended_direction":"","analysis_limitations":[]}',
+        "decision": '{"decision_status":"conditional","decision_outcome":"conditional","selected_option":"","decision":"","reason":"","trade_offs":[],"alternatives_considered":[{"name":"","reason_not_selected":""}],"facts_used":[],"assumptions":[],"missing_information":[],"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":[],"contingency_plan":[],"expected_outcomes":[],"human_review_required":true,"human_review_reason":"","confidence":"medium","evidence_confidence":"medium","direction_confidence":"medium","confidence_basis":[],"estimated_cost_amount":null,"budget_feasible":null,"deadline_feasible":null}',
+        "response": '{"executive_summary":"","scenario_understanding":"","original_objective":"","problem_identification":"","root_cause_analysis":[],"immediate_risks":[],"long_term_risks":[],"planning_summary":"","research_summary":"","evidence_and_sources":[],"missing_information":[],"alternatives_comparison":"","decision_matrix_summary":"","risk_assessment":"","final_recommendation":"","decision_justification":"","trade_offs":[],"rejected_alternatives":[],"implementation_roadmap":[],"contingency_plan":[],"expected_outcomes":[],"assumptions_and_limitations":[],"human_review":"","final_conclusion":"","confidence":"medium"}',
     }
     return hints.get(role_id, "{}")
 

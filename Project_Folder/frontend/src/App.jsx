@@ -624,7 +624,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   )}
 
                   <label className="field-label" htmlFor="scenario">
-                    Scenario details
+                    Scenario details (edit before running)
                   </label>
                   <textarea
                     id="scenario"
@@ -692,17 +692,17 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 {isAnalyzing ? (
                   <div className="progress-state">
                     <span className="large-spinner" aria-hidden="true" />
-                    <h3>Five perspectives, one clear direction.</h3>
+                    <h3>Analyzing your scenario from every angle.</h3>
                     <p>
-                      Each agent is building on the previous stage. The Response
-                      Generation Agent will prepare the final decision brief.
+                      The agents are understanding the scenario, identifying risks and root causes,
+                      generating alternatives, and preparing a final decision recommendation.
                     </p>
                     <div className="progress-steps">
-                      <span>Planning</span>
+                      <span>Understand</span>
                       <span>Research</span>
-                      <span>Analysis</span>
-                      <span>Decision</span>
-                      <span>Response generation</span>
+                      <span>Analyze &amp; compare</span>
+                      <span>Decide</span>
+                      <span>Final report</span>
                     </div>
                   </div>
                 ) : error ? (

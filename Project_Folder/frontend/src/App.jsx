@@ -168,8 +168,6 @@ function App() {
   );
   const [authMessage, setAuthMessage] = useState("");
   const [showAuth, setShowAuth] = useState(false);
-  const analysisInFlight = useRef(false);
-  const requestIdRef = useRef(null);
 
   useEffect(() => {
     const savedToken = readStoredToken();
@@ -297,6 +295,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [quality, setQuality] = useState(null);
   const [qualityStatus, setQualityStatus] = useState("loading");
   const [qualityError, setQualityError] = useState("");
+  const analysisInFlight = useRef(false);
+  const requestIdRef = useRef(null);
   const pendingScenarioId =
     result?.status === "pending_review" ? result.id : null;
 

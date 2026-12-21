@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -21,6 +22,7 @@ from db.repository import scenario_runs
 
 
 router = APIRouter(prefix="/api/admin", tags=["administration"])
+logger = logging.getLogger(__name__)
 
 _ACTION_TRANSITIONS: dict[str, str] = {
     "approve_ai": "approved",
@@ -166,6 +168,77 @@ def publish_review(
         "timestamp": now,
     }
 
+    run_id = review.get("run_id")
+    if run_id:
+        persisted_rec = (
+            recommendation
+            if action.action in {"manual", "edit_approve"}
+            else None
+        )
+        # Run history must reflect the governance decision before the review is
+        # marked published. Persistence failures are surfaced, never swallowed.
+        try:
+            published = scenario_runs.publish_run_review(
+                run_id,
+                review_action=action.action,
+                recommendation=persisted_rec,
+                review_status=target_status,
+                review_note=note or None,
+                reviewed_by_username=admin["username"],
+                reviewed_at=now,
+            )
+        except (StorageError, PyMongoError) as error:
+            logger.exception("Could not update run history for review %s", review_id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Review was not published because run history could not be "
+                    f"updated ({error})."
+                ),
+            ) from error
+        if not published:
+            logger.warning("Run %s was not found while publishing review %s", run_id, review_id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Review was not published because its run history record was missing.",
+            )
+
+        # Also update in the app database in case it uses a different Mongo DB.
+        try:
+            run_updates: dict[str, Any] = {
+                "review_status": target_status,
+                "review_action": action.action,
+                "review_note": note or None,
+                "reviewed_by_username": admin["username"],
+                "reviewed_at": now,
+            }
+            if action.action == "manual" and persisted_rec is not None:
+                run_updates["recommendation"] = persisted_rec
+                run_updates["agents"] = []
+                run_updates["agent_count"] = 0
+                run_updates["report"] = {}
+            elif action.action == "edit_approve" and persisted_rec is not None:
+                run_updates["recommendation"] = persisted_rec
+            result = database["scenario_runs"].update_one(
+                {"run_id": run_id},
+                {"$set": run_updates},
+            )
+            if getattr(result, "matched_count", 1) == 0:
+                logger.warning(
+                    "Review %s published but run %s was absent from the app database",
+                    review_id,
+                    run_id,
+                )
+        except PyMongoError as error:
+            logger.exception("Could not mirror review %s in the app database", review_id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Review was not published because the app run history could "
+                    f"not be updated ({error})."
+                ),
+            ) from error
+
     updated = database["scenario_reviews"].find_one_and_update(
         {
             "_id": review["_id"],
@@ -190,49 +263,6 @@ def publish_review(
             status_code=status.HTTP_409_CONFLICT,
             detail="This review was already completed.",
         )
-
-    run_id = updated.get("run_id")
-    if run_id:
-        persisted_rec = (
-            recommendation
-            if action.action in {"manual", "edit_approve"}
-            else None
-        )
-        # Update stored run so history and long-term memory reflect the governance decision.
-        try:
-            scenario_runs.publish_run_review(
-                run_id,
-                review_action=action.action,
-                recommendation=persisted_rec,
-                review_status=target_status,
-                review_note=note or None,
-                reviewed_by_username=admin["username"],
-                reviewed_at=now,
-            )
-        except Exception:
-            pass
-        # Also update in the app database in case it uses a different Mongo DB.
-        try:
-            run_updates: dict[str, Any] = {
-                "review_status": target_status,
-                "review_action": action.action,
-                "review_note": note or None,
-                "reviewed_by_username": admin["username"],
-                "reviewed_at": now,
-            }
-            if action.action == "manual" and persisted_rec is not None:
-                run_updates["recommendation"] = persisted_rec
-                run_updates["agents"] = []
-                run_updates["agent_count"] = 0
-                run_updates["report"] = {}
-            elif action.action == "edit_approve" and persisted_rec is not None:
-                run_updates["recommendation"] = persisted_rec
-            database["scenario_runs"].update_one(
-                {"run_id": run_id},
-                {"$set": run_updates},
-            )
-        except Exception:
-            pass
 
     return ReviewActionResponse(
         id=str(updated["_id"]),

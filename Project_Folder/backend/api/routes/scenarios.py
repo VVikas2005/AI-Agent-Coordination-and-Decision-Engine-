@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pymongo.database import Database
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from backend.agents.roles import AGENT_ROLES
@@ -41,18 +41,26 @@ ollama_client = OllamaClient()
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
     status_value = review.get("status") or "approved"
     approved = status_value == "approved"
-    show_agent_outputs = approved and review.get("review_action") != "manual"
+    # Governance gate: AI outputs are user-visible only after approval and
+    # only when an administrator has not replaced the recommendation manually.
+    show_ai_outputs = approved and review.get("review_action") != "manual"
+    neutral_label = "manual" if approved else status_value
     return ScenarioSubmissionResponse(
         id=str(review["_id"]),
         status=status_value,
         scenario=review["scenario"],
         model=review["model"],
         recommendation=review["final_recommendation"] if approved else None,
-        agents=review["agents"] if show_agent_outputs else [],
-        requires_approval=bool(
-            review.get(
-                "requires_approval",
-                not approved or bool(review.get("approval_reason")),
+        agents=review["agents"] if show_ai_outputs else [],
+        # Status is authoritative; a stale requires_approval flag cannot
+        # contradict an already-approved/pending review.
+        requires_approval=(
+            not approved
+            or (
+                bool(review.get("requires_approval"))
+                and bool(review.get("approval_reason"))
+                and approved
+                and review.get("review_action") == "manual"
             )
         ),
         approval_reason=review.get("approval_reason"),
@@ -63,15 +71,23 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         run_id=review.get("run_id"),
         memory_used=review.get("memory_used", []),
         memory_matches=review.get("memory_matches", []),
-        evidence=review.get("evidence") or {},
-        decision_outcome=review.get("decision_outcome", "final"),
-        confidence=review.get("confidence", "medium"),
-        report=(review.get("report") or {}) if show_agent_outputs else {},
-        validation=review.get("validation") or [],
-        agent_statuses=review.get("agent_statuses") or [],
+        evidence=(review.get("evidence") or {}) if show_ai_outputs else {},
+        decision_outcome=(
+            review.get("decision_outcome", "final")
+            if show_ai_outputs
+            else neutral_label
+        ),
+        confidence=(
+            review.get("confidence", "medium") if show_ai_outputs else neutral_label
+        ),
+        report=(review.get("report") or {}) if show_ai_outputs else {},
+        validation=review.get("validation") or [] if show_ai_outputs else [],
+        agent_statuses=review.get("agent_statuses") or [] if show_ai_outputs else [],
         scenario_id=review.get("scenario_id", ""),
         execution_id=review.get("execution_id", ""),
-        confidence_assessment=review.get("confidence_assessment") or {},
+        confidence_assessment=(
+            review.get("confidence_assessment") or {} if show_ai_outputs else {}
+        ),
     )
 
 
@@ -124,6 +140,20 @@ async def analyze_scenario_route(
     database: Database = Depends(get_database),
     user: dict[str, str] = Depends(get_current_user),
 ) -> ScenarioSubmissionResponse:
+    request_id = request.request_id
+    if request_id:
+        # Replay a previous submission instead of paying for the agent pipeline
+        # again. The user filter prevents one account replaying another's run.
+        try:
+            existing = await run_in_threadpool(
+                database["scenario_reviews"].find_one,
+                {"user_id": user["id"], "request_id": request_id},
+            )
+            if existing is not None:
+                return _scenario_response(existing)
+        except PyMongoError as error:
+            logger.warning("Idempotency lookup failed: %s", error)
+
     started = time.perf_counter()
     relevant_runs: list[dict] = []
     try:
@@ -177,30 +207,7 @@ async def analyze_scenario_route(
     ]
     review_status = "pending_review" if analysis.requires_approval else "approved"
     review_oid = ObjectId()
-    try:
-        stored = await run_in_threadpool(
-            scenario_runs.save_scenario_run,
-            analysis,
-            duration_ms=duration_ms,
-            memory_used=memory_used,
-            memory_matches=memory_matches,
-            user_id=user["id"],
-            username=user["username"],
-            review_status=review_status,
-            approval_reason=analysis.approval_reason,
-            requires_approval=analysis.requires_approval,
-            review_id=str(review_oid),
-        )
-    except StorageError as error:
-        logger.exception("Could not save the scenario run to MongoDB")
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "The analysis finished but could not be saved to MongoDB. "
-                f"Check that MongoDB is running ({error})."
-            ),
-        ) from error
-
+    run_id = scenario_runs.new_run_id()
     final_recommendation = (
         None if analysis.requires_approval else analysis.recommendation
     )
@@ -216,7 +223,7 @@ async def analyze_scenario_route(
         "status": review_status,
         "requires_approval": analysis.requires_approval,
         "approval_reason": analysis.approval_reason,
-        "run_id": stored["run_id"],
+        "run_id": run_id,
         "memory_used": memory_used,
         "memory_matches": memory_matches,
         "evidence": analysis.evidence.model_dump(),
@@ -241,32 +248,67 @@ async def analyze_scenario_route(
         ],
         "created_at": datetime.now(timezone.utc),
     }
-    insert_result = await run_in_threadpool(
-        database["scenario_reviews"].insert_one,
-        review_document,
-    )
-    return ScenarioSubmissionResponse(
-        id=str(insert_result.inserted_id),
-        status=review_status,
-        scenario=analysis.scenario,
-        model=analysis.model,
-        recommendation=final_recommendation,
-        agents=[] if analysis.requires_approval else analysis.agents,
-        requires_approval=analysis.requires_approval,
-        approval_reason=analysis.approval_reason,
-        run_id=stored["run_id"],
-        memory_used=memory_used,
-        memory_matches=memory_matches,
-        evidence=analysis.evidence.model_dump(),
-        decision_outcome=analysis.decision_outcome,
-        confidence=analysis.confidence,
-        report=analysis.report if not analysis.requires_approval else {},
-        validation=[v.model_dump() for v in analysis.validation],
-        agent_statuses=[s.model_dump() for s in analysis.agent_statuses],
-        scenario_id=analysis.scenario_id,
-        execution_id=analysis.execution_id,
-        confidence_assessment=analysis.confidence_assessment,
-    )
+    if request_id:
+        review_document["request_id"] = request_id
+
+    # Reserve the review first. A duplicate request_id therefore fails before
+    # a second run is stored, and a run-storage failure can be compensated.
+    try:
+        insert_result = await run_in_threadpool(
+            database["scenario_reviews"].insert_one,
+            review_document,
+        )
+    except DuplicateKeyError:
+        existing = await run_in_threadpool(
+            database["scenario_reviews"].find_one,
+            {"user_id": user["id"], "request_id": request_id},
+        )
+        if existing is not None:
+            return _scenario_response(existing)
+        raise HTTPException(
+            status_code=409,
+            detail="Duplicate submission. Retry with a new request_id.",
+        )
+    except PyMongoError as error:
+        logger.exception("Could not create the scenario review")
+        raise HTTPException(
+            status_code=503,
+            detail=f"The analysis finished but the review could not be saved ({error}).",
+        ) from error
+
+    try:
+        await run_in_threadpool(
+            scenario_runs.save_scenario_run,
+            analysis,
+            duration_ms=duration_ms,
+            memory_used=memory_used,
+            memory_matches=memory_matches,
+            user_id=user["id"],
+            username=user["username"],
+            review_status=review_status,
+            approval_reason=analysis.approval_reason,
+            requires_approval=analysis.requires_approval,
+            review_id=str(review_oid),
+            run_id=run_id,
+        )
+    except (StorageError, PyMongoError) as error:
+        logger.exception("Could not save the scenario run to MongoDB")
+        try:
+            await run_in_threadpool(
+                database["scenario_reviews"].delete_one,
+                {"_id": insert_result.inserted_id},
+            )
+        except PyMongoError:
+            logger.exception("Could not remove the orphaned review after storage failure")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The analysis finished but could not be saved to MongoDB. "
+                f"Check that MongoDB is running ({error})."
+            ),
+        ) from error
+
+    return _scenario_response(review_document)
 
 
 @router.get(

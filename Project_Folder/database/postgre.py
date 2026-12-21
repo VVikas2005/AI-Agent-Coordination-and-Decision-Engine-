@@ -26,10 +26,33 @@ from decimal import Decimal
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 from uuid import UUID
 
-import psycopg2
-from psycopg2 import errors as pg_errors
-from psycopg2 import pool as pg_pool
-from psycopg2.extras import Json, RealDictCursor
+try:  # PostgreSQL is optional (POSTGRES_ENABLED=false by default).
+    import psycopg2
+    from psycopg2 import errors as pg_errors
+    from psycopg2 import pool as pg_pool
+    from psycopg2.extras import Json, RealDictCursor
+except ImportError:  # pragma: no cover - exercised only when driver is absent
+    psycopg2 = None  # type: ignore[assignment]
+
+    class _PgUnavailable:
+        """Stand-in used only to keep import-time references valid."""
+
+        class Error(Exception):
+            pass
+
+        class UniqueViolation(Exception):
+            pass
+
+        def __getattr__(self, name: str) -> Any:
+            raise DatabaseConnectionError(
+                "psycopg2 is not installed. Install psycopg2-binary to use "
+                "PostgreSQL memory/trace features."
+            )
+
+    pg_errors = _PgUnavailable()  # type: ignore[assignment]
+    pg_pool = _PgUnavailable()  # type: ignore[assignment]
+    Json = None  # type: ignore[assignment]
+    RealDictCursor = None  # type: ignore[assignment]
 
 from database.models import (
     DatabaseConnectionError,
@@ -180,6 +203,13 @@ def _cursor() -> Iterator[Any]:
 # --------------------------------------------------------------------------
 def to_json(value: Any) -> Json:
     """Wrap a Python value for a JSONB parameter (datetimes etc. -> str)."""
+    if Json is None:
+        # A missing optional driver must surface as a storage error so the
+        # best-effort memory bridge can skip persistence instead of crashing
+        # the five-agent analysis with a raw TypeError.
+        raise DatabaseConnectionError(
+            "psycopg2 is not installed; PostgreSQL trace storage is unavailable."
+        )
     return Json({} if value is None else value, dumps=lambda o: json.dumps(o, default=str))
 
 

@@ -51,7 +51,7 @@ function TemplateFields({ template, values, onChange, onBuild, disabled }) {
           type="button"
           className="template-build-btn"
           onClick={build}
-          disabled={disabled || missingRequired}
+          disabled={disabled}
         >
           Build scenario <span aria-hidden="true">&rarr;</span>
         </button>

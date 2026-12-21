@@ -10,12 +10,92 @@ from backend.workflow.scenario_analysis import (
 
 
 class NoReviewClient:
+    """Role-aware client: all agents return valid JSON, decision says NO review.
+
+    The earlier version returned "NO" for every agent, which made planning,
+    analysis and response fail validation. Those unrelated errors forced review
+    and made the policy test meaningless.
+    """
+
     model = "test-model"
 
     async def chat(
         self, *, system_prompt: str, user_prompt: str, num_predict: int
     ) -> str:
-        return "NO\nReview reason: None"
+        if "Planning Agent" in system_prompt:
+            return (
+                '{"objective":"Resolve the customer request.",'
+                '"decision_type":"customer_support",'
+                '"explicit_facts":["The customer described a request."],'
+                '"assumptions":[],"constraints":[],"mandatory_constraints":[],'
+                '"stakeholders":["Customer"],"budget_amount":null,'
+                '"evaluation_criteria":[{"name":"Safety","weight":1,"reason":"Protect the customer"}],'
+                '"tasks":[{"task":"Review request","owner_agent":"Research Agent"}],'
+                '"missing_information":[],"success_criteria":["Clear next step"]}'
+            )
+        if "Research Agent" in system_prompt:
+            return (
+                '{"known_evidence":["The customer described a request."],'
+                '"missing_information":[],"research_findings":[],'
+                '"unverified_claims":[],"assumptions":[],"contradictions":[],'
+                '"sources":[],"verification_actions":[],'
+                '"research_limitations":"Scenario-only; no external research connected."}'
+            )
+        if "Analysis Agent" in system_prompt:
+            return (
+                '{"options":['
+                '{"name":"Provide documented steps","description":"Share the known steps.",'
+                '"benefits":["Quick"],"disadvantages":["Limited detail"],'
+                '"risks":[{"risk":"Steps may be incomplete","likelihood":"low",'
+                '"impact":"low","severity":"low","mitigation":"Verify against account state"}],'
+                '"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown",'
+                '"cost_basis":"No cost stated","time_required":"Minutes",'
+                '"feasibility":"High","evidence_used":["Scenario"],"confidence":"medium"},'
+                '{"name":"Escalate for manual help","description":"Ask an agent to assist.",'
+                '"benefits":["More thorough"],"disadvantages":["Slower"],'
+                '"risks":[{"risk":"Extra handling time","likelihood":"low",'
+                '"impact":"low","severity":"low","mitigation":"Set a response window"}],'
+                '"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown",'
+                '"cost_basis":"No cost stated","time_required":"Hours",'
+                '"feasibility":"High","evidence_used":["Scenario"],"confidence":"medium"}'
+                '],"comparison_summary":"Documented steps are faster.",'
+                '"cost_benefit_analysis":"No costs stated.",'
+                '"feasibility_analysis":"Both options are feasible.",'
+                '"risk_comparison":"Risks are low.",'
+                '"recommended_direction":"Provide documented steps.",'
+                '"decision_matrix":{"rows":[]},"analysis_limitations":[]}'
+            )
+        if "Decision Agent" in system_prompt:
+            return (
+                '{"decision_outcome":"final","selected_option":"Provide documented steps",'
+                '"decision":"Provide documented steps.",'
+                '"reason":"The request is routine and low-risk.",'
+                '"alternatives_considered":[{"name":"Escalate for manual help",'
+                '"reason_not_selected":"Slower than needed."}],'
+                '"facts_used":[],"assumptions":[],"missing_information":[],'
+                '"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":[],'
+                '"human_review_required":false,"human_review_reason":"None",'
+                '"confidence":"medium"}'
+            )
+        if "Response Generation Agent" in system_prompt:
+            return (
+                '{"executive_summary":"Provide the documented steps.",'
+                '"original_objective":"Resolve the customer request.",'
+                '"planning_summary":"Request was framed.",'
+                '"research_summary":"Scenario-only evidence.",'
+                '"evidence_and_sources":["Scenario only."],"missing_information":[],'
+                '"alternatives_comparison":"Steps are faster than escalation.",'
+                '"decision_matrix_summary":"Both options are feasible.",'
+                '"risk_assessment":"Low risk.",'
+                '"final_recommendation":"Provide documented steps.",'
+                '"decision_justification":"Routine request.",'
+                '"rejected_alternatives":["Escalate for manual help: slower."],'
+                '"implementation_roadmap":["Share the steps."],"contingency_plan":[],'
+                '"assumptions_and_limitations":["Scenario-only."],'
+                '"human_review":"NO","final_conclusion":"Provide documented steps.",'
+                '"confidence":"medium"}'
+            )
+        return "{}"
 
 
 @pytest.mark.parametrize(

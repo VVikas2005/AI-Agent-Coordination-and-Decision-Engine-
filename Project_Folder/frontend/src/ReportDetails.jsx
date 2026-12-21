@@ -18,7 +18,10 @@ function Section({ label, title, children, className = "" }) {
 function RiskTable({ options }) {
   const rows = [];
   (options || []).forEach((opt) => {
-    (opt.risks || []).forEach((r) => rows.push({ option: opt.name, ...r }));
+    (opt.risks || []).forEach((r) => {
+      const r2 = typeof r === "string" ? { risk: r } : r;
+      rows.push({ option: opt.name, ...r2 });
+    });
   });
   if (rows.length === 0) return <p className="report-muted">No structured risks recorded.</p>;
   return (
@@ -45,13 +48,13 @@ function Matrix({ matrix }) {
     <div className="report-table-wrap">
       <table className="report-table">
         <thead>
-          <tr><th>Option</th>{criteria.map((c) => <th key={c.name}>{c.name} ({Math.round((c.weight || 0) * 100)}%)</th>)}<th>Weighted</th></tr>
+          <tr><th>Option</th>{criteria.map((c) => { const c2 = typeof c === "string" ? { name: c, weight: 0 } : c; return <th key={c2.name}>{c2.name} ({Math.round((c2.weight || 0) * 100)}%)</th>; })}<th>Weighted</th></tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.name}>
               <td>{row.name}</td>
-              {criteria.map((c) => <td key={c.name}>{row.scores?.[c.name] ?? "-"}</td>)}
+              {criteria.map((c) => { const c2 = typeof c === "string" ? { name: c, weight: 0 } : c; return <td key={c2.name}>{row.scores?.[c2.name] ?? "-"}</td>; })}
               <td><strong>{row.weighted_score}</strong></td>
             </tr>
           ))}

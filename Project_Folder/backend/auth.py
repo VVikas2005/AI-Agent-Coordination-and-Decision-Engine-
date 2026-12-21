@@ -1,12 +1,34 @@
 from datetime import datetime, timezone
+from typing import Any
 
 from bson import ObjectId
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pymongo.database import Database
 
-from backend.database import get_database
-from backend.security import token_digest
+from backend.database import get_database, normalize_username
+from backend.security import hash_password, token_digest, verify_password
+
+# Re-exported so callers/tests can import auth helpers from one module.
+__all__ = [
+    "bearer_scheme",
+    "get_session_credentials",
+    "get_current_user",
+    "require_admin",
+    "hash_password",
+    "verify_password",
+    "normalize_username",
+    "public_user",
+]
+
+
+def public_user(user: dict[str, Any]) -> dict[str, str]:
+    """Return only non-sensitive account fields for API responses."""
+    return {
+        "id": str(user.get("id") or user.get("_id") or ""),
+        "username": str(user.get("username") or ""),
+        "role": str(user.get("role") or "user"),
+    }
 
 
 bearer_scheme = HTTPBearer(auto_error=False)

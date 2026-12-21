@@ -13,7 +13,12 @@ from backend.api.schemas.scenarios import (
     ScenarioAnalysisResponse,
     ValidationIssue,
 )
-from backend.llm.ollama_client import OllamaOutputLimitError
+from backend.llm.ollama_client import (
+    OllamaHTTPError,
+    OllamaOutputLimitError,
+    OllamaResponseError,
+    OllamaUnavailable,
+)
 from backend.workflow.context import (
     build_scenario_understanding,
     render_scenario_understanding,
@@ -83,6 +88,22 @@ def _render_list(items: list[str]) -> str:
     return "\n".join(f"- {item}" for item in items) if items else "- None"
 
 
+def _dict_items(value: Any) -> list[dict[str, Any]]:
+    """Coerce model output to a list of dicts.
+
+    Small models sometimes return a single string where an array of objects is
+    expected. Iterating that string previously produced one object per
+    character, corrupting planning output and causing false agent errors.
+    """
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, str):
+        return [{"name": value}] if value.strip() else []
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
 def _normalize_plan(
     raw: dict[str, Any], scenario: str, understanding: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -103,9 +124,17 @@ def _normalize_plan(
                 name = as_text(item)
                 if name:
                     norm_criteria.append({"name": name, "weight": None, "reason": ""})
+    elif isinstance(criteria, str):
+        for name in as_list(criteria):
+            norm_criteria.append({"name": name, "weight": None, "reason": ""})
     norm_criteria = normalize_weights(norm_criteria)
     tasks = []
-    for t in (raw.get("tasks") or []):
+    raw_tasks = raw.get("tasks") or []
+    if isinstance(raw_tasks, str):
+        raw_tasks = [{"task": t} for t in as_list(raw_tasks)]
+    elif not isinstance(raw_tasks, list):
+        raw_tasks = []
+    for t in raw_tasks:
         if isinstance(t, dict):
             tasks.append({
                 "task": as_text(t.get("task") or t.get("name")),
@@ -122,9 +151,20 @@ def _normalize_plan(
     explicit_facts = as_list(raw.get("explicit_facts"))
     if not explicit_facts:
         explicit_facts = [as_text(item.get("claim")) for item in (understanding.get("evidence_items") or []) if isinstance(item, dict) and as_text(item.get("claim"))]
-    constraints = as_list(raw.get("constraints"))
-    if not constraints:
-        constraints = as_list(understanding.get("constraints"))
+    # Always merge deterministic constraints from the user text with whatever
+    # the model returned. Replacing only when empty caused real constraints to
+    # disappear when the model emitted a partial/generic list.
+    constraints = _dedupe(
+        as_list(raw.get("constraints"))
+        + as_list(raw.get("mandatory_constraints"))
+        + as_list(understanding.get("constraints"))
+    )
+    mandatory_constraints = _dedupe(
+        as_list(raw.get("mandatory_constraints")) + as_list(understanding.get("constraints"))
+    )
+    time_constraints = _dedupe(
+        as_list(raw.get("time_constraints")) + as_list(understanding.get("time_constraints"))
+    )
     return {
         "objective": as_text(raw.get("objective"), as_text(understanding.get("decision_question"), scenario)),
         "decision_type": as_text(raw.get("decision_type"), "general_decision"),
@@ -135,9 +175,9 @@ def _normalize_plan(
         "problem_statement": as_text(raw.get("problem_statement") or raw.get("main_problem")),
         "explicit_facts": _dedupe(explicit_facts),
         "assumptions": as_list(raw.get("assumptions")),
-        "constraints": _dedupe(constraints),
-        "mandatory_constraints": as_list(raw.get("mandatory_constraints")),
-        "time_constraints": as_list(raw.get("time_constraints") or understanding.get("time_constraints")),
+        "constraints": constraints,
+        "mandatory_constraints": mandatory_constraints,
+        "time_constraints": time_constraints,
         "available_resources": as_list(raw.get("available_resources")),
         "stakeholders": as_list(raw.get("stakeholders")),
         "budget_amount": as_number(raw.get("budget_amount")),
@@ -356,12 +396,26 @@ def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
-    recommendation = as_text(raw.get("final_recommendation") or raw.get("recommendation") or decision.get("decision"))
+    # The Decision Agent owns the recommendation. Response text may elaborate
+    # but must not silently replace the selected option/risk caveats.
+    decision_text = as_text(decision.get("decision") or decision.get("selected_option"))
+    raw_recommendation = as_text(raw.get("final_recommendation") or raw.get("recommendation"))
+    selected = as_text(decision.get("selected_option"))
+    if decision_text and raw_recommendation and selected:
+        # Accept response wording only when it still names the chosen option.
+        recommendation = (
+            raw_recommendation
+            if selected.casefold() in raw_recommendation.casefold()
+            else decision_text
+        )
+    else:
+        recommendation = decision_text or raw_recommendation
     if not recommendation:
-        recommendation = decision.get("selected_option") or "Insufficient information to make a safe final recommendation."
+        recommendation = selected or "Insufficient information to make a safe final recommendation."
     hr = decision.get("human_review_required")
     hr_text = as_text(raw.get("human_review"))
-    if not hr_text:
+    if hr_text.casefold() in {"", "none", "n/a", "na", "null"}:
+        # "None" is not a human-review status; always show a readable one.
         hr_text = f"YES - {decision.get('human_review_reason')}" if hr else "NO - Human review not required based on available information."
     rejected = as_list(raw.get("rejected_alternatives"))
     if not rejected:
@@ -585,22 +639,22 @@ def _build_user_prompt(role: AgentRole, scenario: str, context: dict[str, Any], 
         parts.append(f"\n{understanding_text}")
     if memory_context:
         parts.append(f"\n{memory_context}")
-    # include only relevant upstream context
+    # include only relevant upstream context (trimmed to reduce local-model latency)
     if role.id == "research":
-        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 3500)}")
+        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 2600)}")
     elif role.id == "analysis":
-        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 2500)}")
-        parts.append(f"\nResearch Agent output (JSON):\n{_json_dumps(context.get('research', {}), 3000)}")
-    elif role.id == "decision":
-        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 2200)}")
+        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 1800)}")
         parts.append(f"\nResearch Agent output (JSON):\n{_json_dumps(context.get('research', {}), 2200)}")
-        parts.append(f"\nAnalysis Agent output (JSON):\n{_json_dumps(context.get('analysis', {}), 3500)}")
+    elif role.id == "decision":
+        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 1600)}")
+        parts.append(f"\nResearch Agent output (JSON):\n{_json_dumps(context.get('research', {}), 1600)}")
+        parts.append(f"\nAnalysis Agent output (JSON):\n{_json_dumps(context.get('analysis', {}), 2600)}")
     elif role.id == "response":
-        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 1500)}")
-        parts.append(f"\nResearch Agent output (JSON):\n{_json_dumps(context.get('research', {}), 1500)}")
-        parts.append(f"\nAnalysis Agent output (JSON):\n{_json_dumps(context.get('analysis', {}), 2200)}")
-        parts.append(f"\nDecision Agent output (JSON):\n{_json_dumps(context.get('decision', {}), 2200)}")
-        parts.append(f"\nValidation issues (if any):\n{_json_dumps(context.get('validation', []), 1500)}")
+        parts.append(f"\nPlanning Agent output (JSON):\n{_json_dumps(context.get('planning', {}), 1200)}")
+        parts.append(f"\nResearch Agent output (JSON):\n{_json_dumps(context.get('research', {}), 1200)}")
+        parts.append(f"\nAnalysis Agent output (JSON):\n{_json_dumps(context.get('analysis', {}), 1800)}")
+        parts.append(f"\nDecision Agent output (JSON):\n{_json_dumps(context.get('decision', {}), 1800)}")
+        parts.append(f"\nValidation issues (if any):\n{_json_dumps(context.get('validation', []), 1000)}")
     if correction:
         parts.append(f"\nCORRECTION REQUIRED. Fix these issues and return corrected JSON only:\n{correction}")
     return "\n".join(parts)
@@ -608,7 +662,7 @@ def _build_user_prompt(role: AgentRole, scenario: str, context: dict[str, Any], 
 
 async def _call_json(role: AgentRole, scenario: str, context: dict[str, Any], memory_context: str, client: ChatClient, correction: str = "") -> dict[str, Any]:
     user_prompt = _build_user_prompt(role, scenario, context, memory_context, correction)
-    num_predict = 1100 if role.id in {"analysis", "response"} else 750
+    num_predict = 900 if role.id in {"analysis", "response"} else 650
     try:
         raw = await client.chat(system_prompt=role.system_prompt, user_prompt=user_prompt, num_predict=num_predict)
     except OllamaOutputLimitError:
@@ -680,8 +734,12 @@ async def _run_agent(role: AgentRole, scenario: str, context: dict[str, Any], cl
         raw2 = await _call_json(role, scenario, context, memory_context, client, correction=correction)
         structured2 = _normalize_for_role(role.id, raw2, context, scenario)
         issues2 = _validate_role(role.id, structured2, scenario, context)
-        # accept correction if it reduced errors
-        if len([i for i in issues2 if i.get("severity") == "error"]) <= len(errors):
+        errors2 = [i for i in issues2 if i.get("severity") == "error"]
+        old_keys = {(i.get("field"), i.get("issue")) for i in errors}
+        new_keys = {(i.get("field"), i.get("issue")) for i in errors2}
+        # Accept only a strict improvement: fewer errors and no new error.
+        # Accepting equal/different errors caused persistent "agent error" states.
+        if len(errors2) < len(errors) and not (new_keys - old_keys):
             structured, issues = structured2, issues2
     analysis_text = _render_for_role(role.id, structured)
     return (
@@ -752,6 +810,8 @@ def _scenario_fact_fallback(scenario: str) -> list[str]:
 def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research: dict[str, Any]) -> DecisionEvidence:
     planning = context.get("planning") if isinstance(context.get("planning"), dict) else {}
     analysis = context.get("analysis") if isinstance(context.get("analysis"), dict) else {}
+    understanding = context.get("understanding") if isinstance(context.get("understanding"), dict) else {}
+    report = context.get("response") if isinstance(context.get("response"), dict) else {}
 
     sources = []
     for s in research.get("sources", []) or []:
@@ -774,6 +834,8 @@ def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research:
     constraints = _dedupe(
         as_list(planning.get("constraints"))
         + as_list(planning.get("mandatory_constraints"))
+        + as_list(understanding.get("constraints"))
+        + as_list(understanding.get("time_constraints"))
     )
     assumptions = _dedupe(
         as_list(planning.get("assumptions"))
@@ -807,6 +869,52 @@ def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research:
     if not findings and research.get("research_limitations"):
         findings = [as_text(research.get("research_limitations"))]
 
+    # Provenance items: deterministic user statements plus derived claims. The
+    # schema defines `items` but it was never populated, so the evidence panel
+    # and brief export could omit facts present in the scenario.
+    items: list[EvidenceItem] = []
+    seen_claims: set[str] = set()
+    for raw_item in (understanding.get("evidence_items") or []):
+        if not isinstance(raw_item, dict):
+            continue
+        claim = as_text(raw_item.get("claim"))
+        if not claim or claim in seen_claims:
+            continue
+        seen_claims.add(claim)
+        status = as_text(raw_item.get("status"), "USER_PROVIDED").upper()
+        if status not in {"VERIFIED", "USER_PROVIDED", "UNVERIFIED", "ASSUMPTION", "UNKNOWN"}:
+            status = "USER_PROVIDED"
+        items.append(EvidenceItem(
+            id=as_text(raw_item.get("id"), f"U{len(items) + 1:03d}"),
+            claim=claim,
+            origin=as_text(raw_item.get("origin"), "User-provided scenario"),
+            status=status,  # type: ignore[arg-type]
+            independent_verification=as_text(
+                raw_item.get("independent_verification"), "Not performed"
+            ),
+        ))
+    for claim in facts:
+        if claim in seen_claims:
+            continue
+        seen_claims.add(claim)
+        items.append(EvidenceItem(
+            id=f"F{len(items) + 1:03d}", claim=claim,
+            origin="Agent-extracted fact", status="UNVERIFIED",
+        ))
+    for claim in assumptions:
+        if claim in seen_claims:
+            continue
+        seen_claims.add(claim)
+        items.append(EvidenceItem(
+            id=f"A{len(items) + 1:03d}", claim=claim,
+            origin="Agent assumption", status="ASSUMPTION",
+        ))
+
+    # Response Agent evidence must be reflected in the evidence panel too.
+    report_evidence = as_list(report.get("evidence_and_sources"))
+    if report_evidence:
+        findings = _dedupe(list(findings) + report_evidence)
+
     return DecisionEvidence(
         facts=facts,
         constraints=constraints,
@@ -815,12 +923,58 @@ def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research:
         research_findings=_dedupe(findings),
         contradictions=contradictions,
         sources=_dedupe(sources),
+        items=items,
     )
 
 
 _DEFAULT_TEXT_REVIEW_REASON = (
     "The AI flagged uncertainty or potentially high-impact consequences."
 )
+
+# Deterministic, negation-aware high-impact policy. Kept as module-level
+# symbols because backend.scenario_cache and the review tests import them.
+_HIGH_IMPACT_PATTERN = re.compile(
+    r"\b(?:fraud|fraudulent|lawsuit|litigation|legal action|court order|"
+    r"data breach|security breach|breach|swelling|fire hazard|explosion|"
+    r"injury|medical emergency|safety incident|regulatory violation|"
+    r"discrimination|harassment|irreversible|refund outside (?:the )?policy limit|"
+    r"outside (?:the )?policy limit|account takeover|identity theft)\b",
+    re.IGNORECASE,
+)
+_NEGATION_BEFORE_RISK = re.compile(
+    r"\b(?:no|not|without|isn't|isnt|aren't|arent|wasn't|wasnt|never|"
+    r"denies|denied|no evidence of|free of|rules out|ruled out)\b",
+    re.IGNORECASE,
+)
+_MATERIAL_RISK_REASON = re.compile(
+    r"\b(?:fraud|hazard|fire|swell|lawsuit|litigation|breach|unauthori[sz]ed|"
+    r"irreversible|medical|data loss|contradict|conflict|ambiguit|"
+    r"outside (?:the )?policy limit|critical facts)\b",
+    re.IGNORECASE,
+)
+_LOW_RISK_REASON = re.compile(
+    r"\b(?:routine|low[- ]risk|no high[- ]risk|no facts? (?:are |is )?missing|"
+    r"no immediate (?:safety|financial|legal)|does not mention any immediate|"
+    r"no additional review|no review is necessary|not necessary)\b",
+    re.IGNORECASE,
+)
+
+
+def _mandatory_review_reason(scenario: str) -> str | None:
+    """Return a reason when the user text itself contains high-impact risk.
+
+    Negated mentions (e.g. "no evidence of fraud") and generic informational
+    requests do not trigger mandatory review.
+    """
+    text = str(scenario or "")
+    for match in _HIGH_IMPACT_PATTERN.finditer(text):
+        prefix = text[max(0, match.start() - 45) : match.start()]
+        if not _NEGATION_BEFORE_RISK.search(prefix):
+            return (
+                "Scenario mentions a potentially high-impact issue "
+                f"('{match.group(0)}') that requires human review."
+            )
+    return None
 
 
 def _review_assessment_from_text(text: str) -> tuple[bool, str | None]:
@@ -831,8 +985,15 @@ def _review_assessment_from_text(text: str) -> tuple[bool, str | None]:
         line = raw_line.strip()
         if not line:
             continue
+        # A bare "NO"/"YES" on its own line is a valid review verdict. Do not
+        # treat ordinary prose starting with "No" ("No review assessment was
+        # provided.") as a verdict.
+        verdict_match = re.fullmatch(r"(no|yes)\s*\.?", line, flags=re.IGNORECASE)
+        if verdict_match and review_flag is None:
+            review_flag = verdict_match.group(1).lower()
+            continue
         hr_match = re.match(
-            r"^(?:human\s+review)(?:\s*\([^)]*\))?\s*[:\-–—]?\s*(.*)$",
+            r"^(?:human\s+review)(?:\s*\([^)]*\))?\s*[:—-]?\s*(.*)$",
             line,
             flags=re.IGNORECASE,
         )
@@ -853,9 +1014,22 @@ def _review_assessment_from_text(text: str) -> tuple[bool, str | None]:
             if candidate and candidate.lower() not in {"none", "n/a", "na"}:
                 reason_text = candidate
     if review_flag == "no":
+        # A stated "NO" is respected only when the reason does not contain a
+        # concrete material risk/ambiguity that would make the flag unsafe.
+        if reason_text and _MATERIAL_RISK_REASON.search(reason_text):
+            return True, reason_text
         return False, None
+    explanation = reason_text or cleaned
     if review_flag == "yes":
+        if not _MATERIAL_RISK_REASON.search(explanation):
+            # Explicit low-risk wording overrides an unnecessary YES marker.
+            if _LOW_RISK_REASON.search(explanation):
+                return False, None
         return True, reason_text or _DEFAULT_TEXT_REVIEW_REASON
+    # No marker: an explicit low-risk statement is respected, material risk
+    # requires review, and anything else defaults to review.
+    if _LOW_RISK_REASON.search(explanation) and not _MATERIAL_RISK_REASON.search(explanation):
+        return False, None
     return True, _DEFAULT_TEXT_REVIEW_REASON
 
 
@@ -912,8 +1086,17 @@ async def analyze_scenario(
             result, structured, issues = await _run_agent(role, scenario, context, client, role_memory)
             context[role.id] = structured
             all_issues.extend(issues)
+            context["validation"] = [
+                *context.get("validation", []),
+                *(dict(i) if isinstance(i, dict) else i.model_dump() for i in issues),
+            ]
             agent_results.append(result)
             statuses[-1] = AgentStatus(id=role.id, name=role.name, status="completed")
+        except (OllamaUnavailable, OllamaHTTPError, OllamaResponseError):
+            # Infrastructure failure is not an agent finding: stop the pipeline
+            # so no misleading "completed" recommendation is produced from an
+            # empty upstream context (this was the Planning Agent error case).
+            raise
         except Exception as e:
             # Keep pipeline alive with a transparent error result.
             err = f"{type(e).__name__}: {e}"
@@ -968,30 +1151,33 @@ async def analyze_scenario(
 
     evidence = _build_evidence(context, decision, research)
     requires_approval, approval_reason = _review_assessment(decision)
-    # Deterministic safety override: require review when critical issues or agent errors exist.
+    # Deterministic safety overrides. Build a list of *all* applicable bases so
+    # a model-provided benign reason can never mask a critical failure.
     critical = [i for i in deduped if i.severity == "error"]
     agent_errors = [a for a in agent_results if a.status == "error"]
-    if (critical or agent_errors) and not requires_approval:
+    approval_bases: list[str] = []
+    if critical or agent_errors:
         requires_approval = True
-        approval_reason = approval_reason or "A critical validation/agent error occurred; human review is required."
-    if (critical or agent_errors) and requires_approval and not approval_reason:
-        approval_reason = "A critical validation/agent error occurred; human review is required."
-    # Heuristic safety net for high-impact scenarios the small model may miss.
-    scenario_l = scenario.lower()
-    high_impact = any(k in scenario_l for k in ["security", "safety", "legal", "compliance", "breach", "medical", "irreversible", "customer orders", "production", "budget", "launch", "deadline"])
+        approval_bases.append(
+            "A critical validation/agent error occurred; human review is required."
+        )
+    # Negation-aware high-impact policy (also reused by backend.scenario_cache).
+    mandatory_reason = _mandatory_review_reason(scenario)
+    if mandatory_reason:
+        requires_approval = True
+        approval_bases.append(mandatory_reason)
     has_missing = bool(evidence.missing)
-    if high_impact and has_missing and not requires_approval:
+    if has_missing:
         requires_approval = True
-        approval_reason = approval_reason or "High-impact decision with missing information requires human review."
-    if any(k in scenario_l for k in ["security", "safety", "legal", "compliance", "breach", "medical", "irreversible"]) and not requires_approval:
-        requires_approval = True
-        approval_reason = approval_reason or "This decision has potential security/safety/legal/irreversible impact and should be reviewed."
+        approval_bases.append("Missing information must be verified before acting.")
     # Evidence completeness guardrail.
     if not evidence.facts:
         deduped.append(ValidationIssue(agent="planning", field="explicit_facts", issue="No facts were extracted; check planning/scenario extraction.", severity="warning"))
-    if has_missing and not requires_approval:
-        requires_approval = True
-        approval_reason = approval_reason or "Missing information must be verified before acting."
+    if approval_bases:
+        model_reason = as_text(approval_reason)
+        approval_reason = "; ".join(
+            [r for r in ([model_reason] if model_reason and model_reason.lower() != "none" else []) + approval_bases]
+        )
 
     # ensure report exists
     if not report:
@@ -1000,10 +1186,39 @@ async def analyze_scenario(
     # Legacy-compatible recommendation text (kept readable and includes key fields).
     recommendation = _render_for_role("response", report) if report else _final_recommendation_text(report, decision)
 
+    def _norm_conf(value: Any, default: str) -> str:
+        text = as_text(value, default).lower()
+        return text if text in {"low", "medium", "high"} else default
+
+    # Deterministic ceiling: missing information, agent errors and critical
+    # validation issues must never leave a "high" confidence on the dashboard.
+    evidence_conf = _norm_conf(
+        decision.get("evidence_confidence"), "low" if evidence.missing else "medium"
+    )
+    direction_conf = _norm_conf(
+        decision.get("direction_confidence") or decision.get("confidence"), "medium"
+    )
+    confidence_basis = as_list(decision.get("confidence_basis"))
+    degrade_reason = ""
+    has_contradictions = bool(evidence.contradictions)
+    if critical or agent_errors or evidence.missing or has_contradictions or mandatory_reason:
+        evidence_conf = "low"
+        direction_conf = "low" if (critical or agent_errors) else "medium"
+        degrade_reason = (
+            "Confidence capped: "
+            + ", ".join(filter(None, [
+                "agent/validation error" if (critical or agent_errors) else "",
+                "missing information" if evidence.missing else "",
+                "contradictions" if has_contradictions else "",
+                "high-impact risk" if mandatory_reason else "",
+            ]))
+        )
+        confidence_basis = _dedupe(confidence_basis + [degrade_reason])
+
     confidence_assessment = ConfidenceAssessment(
-        evidence_confidence=as_text(decision.get("evidence_confidence"), "low" if evidence.missing else "medium").lower(),
-        direction_confidence=as_text(decision.get("direction_confidence") or decision.get("confidence"), "medium").lower(),
-        basis=as_list(decision.get("confidence_basis")),
+        evidence_confidence=evidence_conf,
+        direction_confidence=direction_conf,
+        basis=confidence_basis,
     )
 
     return ScenarioAnalysisResponse(
@@ -1015,7 +1230,9 @@ async def analyze_scenario(
         approval_reason=approval_reason,
         evidence=evidence,
         decision_outcome=as_text(decision.get("decision_outcome"), "conditional"),
-        confidence=as_text(decision.get("confidence"), "medium"),
+        confidence=_norm_conf(decision.get("confidence"), "medium") if not (
+            critical or agent_errors or has_contradictions or mandatory_reason
+        ) else direction_conf,
         report=report,
         validation=deduped,
         agent_statuses=statuses,

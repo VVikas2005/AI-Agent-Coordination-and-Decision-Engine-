@@ -151,7 +151,9 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
     setPassword("");
     setConfirmPassword("");
     setShowPassword(false);
-    setRecoverySubmitted(false);
+    // Reset is an informational, admin-issued-password view: show recovery
+    // instructions immediately instead of asking for a password first.
+    setRecoverySubmitted(nextView === "reset");
   }
 
   function chooseAccountType(type) {
@@ -187,18 +189,18 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
       }
     }
 
-    if (view === "login" || view === "signup" || view === "reset") {
+    if (view === "login" || view === "signup") {
       if (!password) {
         errors.password = "Enter your password.";
       } else if (
-        (view === "signup" || view === "reset") &&
+        view === "signup" &&
         password.length < PASSWORD_MIN_LENGTH
       ) {
         errors.password = `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
       }
     }
 
-    if (view === "signup" || view === "reset") {
+    if (view === "signup") {
       if (!confirmPassword) {
         errors.confirmPassword = "Re-enter your password.";
       } else if (confirmPassword !== password) {

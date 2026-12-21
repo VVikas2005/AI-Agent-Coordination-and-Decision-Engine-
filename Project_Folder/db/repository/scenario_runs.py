@@ -72,8 +72,12 @@ def ensure_indexes() -> None:
         ) from error
 
 
-def _new_run_id() -> str:
+def new_run_id() -> str:
     return f"RUN-{uuid4().hex[:12].upper()}"
+
+
+# Backward-compatible alias for older callers/tests.
+_new_run_id = new_run_id
 
 
 def save_scenario_run(
@@ -88,6 +92,7 @@ def save_scenario_run(
     approval_reason: Optional[str] = None,
     requires_approval: Optional[bool] = None,
     review_id: Optional[str] = None,
+    run_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Persist one completed analysis and return the stored document.
 
@@ -120,7 +125,7 @@ def save_scenario_run(
         else bool(payload.get("requires_approval", review_status == "pending_review"))
     )
     document: dict[str, Any] = {
-        "run_id": _new_run_id(),
+        "run_id": run_id or new_run_id(),
         "scenario": payload["scenario"],
         "model": payload["model"],
         "recommendation": payload["recommendation"],
@@ -171,6 +176,16 @@ _UNAPPROVED_MESSAGES = {
 }
 
 
+def _hide_unpublished_ai_fields(doc: dict[str, Any], status_label: str) -> None:
+    """Remove AI-derived material that has not been approved for the user."""
+    doc["evidence"] = {}
+    doc["confidence_assessment"] = {}
+    doc["validation"] = []
+    doc["agent_statuses"] = []
+    doc["decision_outcome"] = status_label
+    doc["confidence"] = status_label
+
+
 def _sanitize_run_for_user(document: dict[str, Any]) -> dict[str, Any]:
     """Ensure unapproved or manually-overridden runs never expose unapproved AI drafts."""
     doc = dict(document)
@@ -181,22 +196,22 @@ def _sanitize_run_for_user(document: dict[str, Any]) -> dict[str, Any]:
     doc["status"] = review_status
     if doc.get("review_id") and not doc.get("id"):
         doc["id"] = str(doc["review_id"])
-    doc["requires_approval"] = bool(
-        doc.get("requires_approval") or is_unapproved or doc.get("approval_reason")
+    # An approved run is never "awaiting approval", even if an older document
+    # still carries the pre-approval flag/ reason.
+    doc["requires_approval"] = is_unapproved or (
+        doc.get("review_action") == "manual" and bool(doc.get("approval_reason"))
     )
     if is_unapproved:
         doc["recommendation"] = _UNAPPROVED_MESSAGES.get(
             review_status, "Waiting for administrator review."
         )
-        if "agents" in doc:
-            doc["agents"] = []
-        if "report" in doc:
-            doc["report"] = {}
+        doc["agents"] = []
+        doc["report"] = {}
+        _hide_unpublished_ai_fields(doc, review_status)
     elif doc.get("review_action") == "manual":
-        if "agents" in doc:
-            doc["agents"] = []
-        if "report" in doc:
-            doc["report"] = {}
+        doc["agents"] = []
+        doc["report"] = {}
+        _hide_unpublished_ai_fields(doc, "manual")
     return doc
 
 
@@ -343,10 +358,18 @@ def publish_run_review(
     reviewed_at: Optional[datetime] = None,
 ) -> bool:
     """Apply an administrator review decision to the stored scenario run."""
+    # Keep the two status representations in lockstep. Previously an approved
+    # run kept status="completed" and requires_approval=True, producing
+    # conflicting human-review statuses in the UI.
+    approved = review_status == "approved"
     updates: dict[str, Any] = {
         "review_status": review_status,
+        "status": review_status,
         "review_action": review_action,
+        "requires_approval": not approved,
     }
+    if approved:
+        updates["approval_reason"] = ""
     if review_note is not None:
         updates["review_note"] = review_note
     if reviewed_by_username is not None:

@@ -3,7 +3,7 @@
 import re
 from typing import Any
 
-from backend.workflow.json_utils import as_list, as_number, as_text
+from backend.workflow.json_utils import as_list, as_number, as_text, parse_scalar_number
 
 
 DEFAULT_CRITERIA = [
@@ -22,12 +22,30 @@ def normalize_weights(criteria: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not name:
             continue
         weight = item.get("weight") if isinstance(item, dict) else None
+        # as_number() deliberately rejects negative values (so costs/dates
+        # cannot be invented). For weights we must detect negatives explicitly
+        # and drop them rather than silently substituting a default weight.
+        is_negative = (
+            isinstance(weight, (int, float))
+            and not isinstance(weight, bool)
+            and weight < 0
+        ) or (
+            isinstance(weight, str)
+            and bool(re.match(r"^\s*-\s*\d", weight))
+        )
+        if is_negative:
+            continue
         weight_num = as_number(weight)
         cleaned.append({"name": name, "weight": weight_num if weight_num is not None else 1.0})
     if not cleaned:
         cleaned = [dict(c) for c in DEFAULT_CRITERIA]
+    # Invalid weights are dropped, not silently converted to zero (a negative
+    # weight previously shifted all other criteria upward).
+    cleaned = [c for c in cleaned if c["weight"] >= 0]
+    if not cleaned:
+        cleaned = [dict(c) for c in DEFAULT_CRITERIA]
     # If weights look like percentages (sum > 1.5), scale down.
-    total = sum(max(c["weight"], 0.0) for c in cleaned)
+    total = sum(c["weight"] for c in cleaned)
     if total <= 0:
         n = len(cleaned)
         return [{"name": c["name"], "weight": round(1 / n, 4)} for c in cleaned]
@@ -36,7 +54,7 @@ def normalize_weights(criteria: list[dict[str, Any]]) -> list[dict[str, Any]]:
             c["weight"] = c["weight"] / total
         total = 1.0
     # Normalize to sum 1.0
-    return [{"name": c["name"], "weight": round(max(c["weight"], 0.0) / total, 4)} for c in cleaned]
+    return [{"name": c["name"], "weight": round(c["weight"] / total, 4)} for c in cleaned]
 
 
 def _clamp(score: float) -> float:
@@ -116,18 +134,22 @@ def score_option(option: dict[str, Any], criteria: list[dict[str, Any]], constra
 
 
 def _extract_cost(option: dict[str, Any]) -> float | None:
-    for key in ("estimated_cost_amount", "cost_amount", "estimated_cost", "cost"):
+    # Use one strict parser so scoring and validation agree. Never invent a
+    # cost from a date, range, percentage, negative value or open-ended text.
+    for key in ("estimated_cost_amount", "cost_amount"):
+        num = parse_scalar_number(option.get(key))
+        if num is not None:
+            return num
+    for key in ("estimated_cost", "cost"):
         val = option.get(key)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return float(val)
-        if isinstance(val, str):
-            # avoid inventing from ranges/text; only parse clear currency/number
-            m = re.search(r"(?:\$|usd|rs\.?|inr|eur|gbp)?\s*([0-9][0-9,]*(?:\.\d+)?)", val.lower())
-            if m and any(ch.isdigit() for ch in val):
-                # ignore bare small numbers that are likely not money
-                num = float(m.group(1).replace(",", ""))
-                if "$" in val or "usd" in val.lower() or "inr" in val.lower() or "rs" in val.lower() or num >= 100 or "amount" in key:
-                    return num
+        num = parse_scalar_number(val)
+        if num is None or num == 0:
+            continue
+        # "Unknown"/free text is not a cost; only accept an explicit numeric
+        # amount or one with a currency marker.
+        text = as_text(val)
+        if num >= 100 or any(marker in text.lower() for marker in ("$", "usd", "inr", "rs", "₹", "eur", "gbp")):
+            return num
     return None
 
 

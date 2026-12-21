@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
@@ -9,7 +9,7 @@ import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
 import TemplateFields from "./ScenarioTemplates";
 import { SCENARIO_TEMPLATES } from "./templateCatalog";
-import { apiRequest } from "./api";
+import { apiRequest, UNAUTHORIZED_EVENT } from "./api";
 
 const AGENT_DETAILS = {
   planning: {
@@ -71,6 +71,11 @@ function readStoredToken() {
 function clearStoredToken() {
   window.localStorage.removeItem("accessToken");
   window.sessionStorage.removeItem("accessToken");
+}
+
+function createRequestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function formatTimestamp(value) {
@@ -163,6 +168,8 @@ function App() {
   );
   const [authMessage, setAuthMessage] = useState("");
   const [showAuth, setShowAuth] = useState(false);
+  const analysisInFlight = useRef(false);
+  const requestIdRef = useRef(null);
 
   useEffect(() => {
     const savedToken = readStoredToken();
@@ -189,6 +196,18 @@ function App() {
     return () => {
       isCurrent = false;
     };
+  }, []);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      clearStoredToken();
+      setToken("");
+      setCurrentUser(null);
+      setAuthMessage("Your session has expired. Sign in again.");
+      setShowAuth(true);
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
   }, []);
 
   function handleAuthenticated(session, remember = true) {
@@ -260,9 +279,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [showAllAgents, setShowAllAgents] = useState(false);
   const [selectedAgentOutput, setSelectedAgentOutput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [enhancementNote, setEnhancementNote] = useState("");
   const [error, setError] = useState("");
+  const [pollError, setPollError] = useState("");
   const [backendStatus, setBackendStatus] = useState("checking");
   const [backendMessage, setBackendMessage] = useState("");
   const [history, setHistory] = useState([]);
@@ -320,6 +341,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setFeedbackNote(run.feedback?.note || "");
       setFeedbackMessage("");
       setError("");
+      setEnhancementNote("");
       setActivePage("workspace");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (loadError) {
@@ -391,6 +413,19 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   }, [activePage]);
 
   useEffect(() => {
+    if (!isAnalyzing) {
+      setAnalyzingSeconds(0);
+      return undefined;
+    }
+    const started = Date.now();
+    setAnalyzingSeconds(0);
+    const timer = window.setInterval(() => {
+      setAnalyzingSeconds(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isAnalyzing]);
+
+  useEffect(() => {
     let isCurrent = true;
     let retryTimer = null;
 
@@ -434,12 +469,14 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         );
         if (isCurrent) {
           setResult(latest);
+          setError("");
+          setPollError("");
           if (latest.status === "approved") {
             void loadHistory(historyQuery);
           }
         }
       } catch (pollError) {
-        if (isCurrent) setError(errorMessage(pollError));
+        if (isCurrent) setPollError(errorMessage(pollError));
       }
     }
 
@@ -453,6 +490,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   }, [pendingScenarioId, token]);
 
   async function enhanceScenario() {
+    setEnhancementNote("");
     const text = scenario.trim();
     if (!text || isEnhancing || isAnalyzing) return;
 
@@ -480,9 +518,19 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   async function handleSubmit(event) {
     event.preventDefault();
     const submittedScenario = scenario.trim();
-    if (!submittedScenario || isAnalyzing) return;
+    if (
+      !submittedScenario ||
+      analysisInFlight.current ||
+      isAnalyzing ||
+      isEnhancing
+    ) {
+      return;
+    }
 
+    analysisInFlight.current = true;
+    requestIdRef.current = createRequestId();
     setError("");
+    setEnhancementNote("");
     setResult(null);
     setShowAllAgents(false);
     setSelectedAgentOutput("");
@@ -493,7 +541,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       const response = await apiRequest("/api/scenarios/analyze", token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenario: submittedScenario }),
+        body: JSON.stringify({
+          scenario: submittedScenario,
+          request_id: requestIdRef.current,
+        }),
       });
       setResult(response);
       setSelectedRunId(response.run_id || null);
@@ -504,6 +555,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     } catch (analysisError) {
       setError(errorMessage(analysisError));
     } finally {
+      requestIdRef.current = null;
+      analysisInFlight.current = false;
       setIsAnalyzing(false);
     }
   }
@@ -706,13 +759,13 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     className="submit-button"
                     type="submit"
                     disabled={
-                      isAnalyzing || scenario.trim().length < 3 || agents.length !== 5
+                      isAnalyzing || isEnhancing || scenario.trim().length < 3 || agents.length === 0
                     }
                   >
                     {isAnalyzing ? (
                       <>
                         <span className="button-spinner" aria-hidden="true" />
-                        Analyzing with five agents
+                        Analyzing with five agents{analyzingSeconds > 0 ? ` (${analyzingSeconds}s)` : ""}
                       </>
                     ) : (
                       <>
@@ -746,8 +799,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     <span className="large-spinner" aria-hidden="true" />
                     <h3>Analyzing your scenario from every angle.</h3>
                     <p>
-                      The agents are understanding the scenario, identifying risks and root causes,
-                      generating alternatives, and preparing a final decision recommendation.
+                      The five agents are running in sequence using the local Ollama model.
+                      This can take a few minutes on a local CPU (do not refresh the page).
+                    </p>
+                    <p className="analysis-elapsed">
+                      Elapsed: {Math.floor(analyzingSeconds / 60)}m {analyzingSeconds % 60}s
                     </p>
                     <div className="progress-steps">
                       <span>Understand</span>
@@ -799,6 +855,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       </p>
                       {result.reviewed_by_username ? (
                         <p className="pending-note">Reviewed by {result.reviewed_by_username}.</p>
+                      ) : null}
+                      {pollError ? (
+                        <p className="pending-note" role="alert">{pollError}</p>
                       ) : null}
                     </div>
                     <EvidencePanel evidence={result.evidence} />

@@ -1,4 +1,5 @@
-﻿from datetime import datetime, timezone
+﻿import re
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -25,15 +26,36 @@ class AgentAnalysisResponse(AgentProfileResponse):
 
 
 class ScenarioAnalysisRequest(BaseModel):
-    scenario: str = Field(min_length=3, max_length=4000)
+    scenario: str = Field(max_length=4000)
+    # Optional client-generated key. Repeating the same key for the same user
+    # returns the original submission instead of running the agents again.
+    request_id: str | None = Field(default=None, max_length=128)
 
-    @field_validator("scenario")
+    @field_validator("scenario", mode="before")
     @classmethod
-    def scenario_must_not_be_blank(cls, value: str) -> str:
-        scenario = value.strip()
-        if not scenario:
+    def scenario_must_not_be_blank(cls, value: Any) -> str:
+        # Validate *after* stripping so " a " cannot pass a pre-strip length
+        # check and then collapse to a single character.
+        scenario = value.strip() if isinstance(value, str) else value
+        if not isinstance(scenario, str) or not scenario:
             raise ValueError("Scenario cannot be blank.")
+        if len(scenario) < 3:
+            raise ValueError("Scenario must contain at least 3 characters.")
         return scenario
+
+    @field_validator("request_id", mode="before")
+    @classmethod
+    def normalize_request_id(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        key = value.strip() if isinstance(value, str) else value
+        if not isinstance(key, str) or not key:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]*", key):
+            raise ValueError(
+                "request_id may contain letters, numbers, dots, underscores, colons and hyphens only."
+            )
+        return key
 
 
 class ScenarioEnhanceResponse(BaseModel):

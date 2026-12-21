@@ -21,6 +21,17 @@ def initialize_database(database: Database) -> None:
     sessions.create_index("token_hash", unique=True)
     sessions.create_index("expires_at", expireAfterSeconds=0)
     reviews.create_index([("status", ASCENDING), ("created_at", ASCENDING)])
+    # A repeated client request_id must never create a second review/run.
+    # Partial index keeps legacy reviews without request_id valid.
+    reviews.create_index(
+        [("user_id", ASCENDING), ("request_id", ASCENDING)],
+        unique=True,
+        partialFilterExpression={"request_id": {"$type": "string"}},
+        name="unique_user_request_id",
+    )
+    # The optional shared-answer cache uses update_one(..., upsert=True);
+    # without a unique index concurrent writes can create duplicate keys.
+    database["scenario_answer_cache"].create_index("cache_key", unique=True)
 
     admin_username = os.getenv("ADMIN_USERNAME", "Admin").strip()
     admin_password = os.getenv("ADMIN_PASSWORD", "Admin@123")

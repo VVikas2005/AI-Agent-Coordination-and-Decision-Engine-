@@ -136,17 +136,47 @@ def as_bool(value: Any, default: bool = False) -> bool:
     return default
 
 
-def as_number(value: Any) -> float | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+_NUMBER_RE = re.compile(
+    r"^\s*(?:(?:usd|inr|rs\.?|eur|gbp|\$|₹)\s*)?(\d[\d,]*(?:\.\d+)?)"
+    r"\s*(k|lakh|lac|crore|m|million|b|billion)?\s*$",
+    re.IGNORECASE,
+)
+_NOT_A_SCALAR_RE = re.compile(r"(\d{4}-\d{1,2}-\d{1,2}|\d+\s*[-/]\s*\d+|%|\bper\s+cent\b)", re.IGNORECASE)
+_MULTIPLIERS = {
+    "k": 1_000, "m": 1_000_000, "million": 1_000_000,
+    "lakh": 100_000, "lac": 100_000, "crore": 10_000_000,
+    "b": 1_000_000_000, "billion": 1_000_000_000,
+}
+
+
+def parse_scalar_number(value: Any) -> float | None:
+    """Strictly parse a single numeric amount.
+
+    Rejects dates, ranges, percentages and mixed prose so the pipeline never
+    turns "2026-02-01", "10%" or "1-2 days" into a budget/cost value.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
         num = float(value)
-        return num if math.isfinite(num) else None
-    if isinstance(value, str):
-        cleaned = value.replace(",", "").strip()
-        match = re.search(r"-?\d+(?:\.\d+)?", cleaned)
-        if match:
-            try:
-                num = float(match.group(0))
-                return num if math.isfinite(num) else None
-            except ValueError:
-                return None
-    return None
+        return num if math.isfinite(num) and num >= 0 else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or _NOT_A_SCALAR_RE.search(text):
+        return None
+    match = _NUMBER_RE.match(text)
+    if not match:
+        return None
+    try:
+        num = float(match.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    multiplier = (match.group(2) or "").lower()
+    num *= _MULTIPLIERS.get(multiplier, 1)
+    return num if math.isfinite(num) and num >= 0 else None
+
+
+def as_number(value: Any) -> float | None:
+    """Backward-compatible alias for the strict scalar parser."""
+    return parse_scalar_number(value)

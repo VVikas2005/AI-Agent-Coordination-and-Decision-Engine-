@@ -29,7 +29,11 @@ class OllamaClient:
             "OLLAMA_BASE_URL", "http://127.0.0.1:11434"
         ).rstrip("/")
         self.model = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
-        self.timeout_seconds = 120
+        try:
+            configured_timeout = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
+        except ValueError:
+            configured_timeout = 120
+        self.timeout_seconds = max(5, min(600, configured_timeout))
 
     async def chat(
         self,

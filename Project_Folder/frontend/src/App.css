@@ -487,6 +487,14 @@
   line-height: 1.7;
 }
 
+.analysis-elapsed {
+  margin-top: 8px;
+  color: #4f6f62;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .empty-meta {
   margin-top: 23px;
   display: flex;

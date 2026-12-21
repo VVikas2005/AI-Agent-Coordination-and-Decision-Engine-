@@ -1,6 +1,8 @@
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
+export const UNAUTHORIZED_EVENT = "decision-engine:unauthorized";
+
 export async function apiRequest(path, token, options = {}) {
   const headers = { ...options.headers };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -36,6 +38,13 @@ export async function apiRequest(path, token, options = {}) {
     }
     const error = new Error(message);
     error.status = response.status;
+    if (response.status === 401) {
+      // A session can expire while the user is working. Notify the root app
+      // so it clears stale token state instead of leaving a broken workspace.
+      window.dispatchEvent(
+        new CustomEvent(UNAUTHORIZED_EVENT, { detail: { status: 401 } }),
+      );
+    }
     throw error;
   }
   return payload;

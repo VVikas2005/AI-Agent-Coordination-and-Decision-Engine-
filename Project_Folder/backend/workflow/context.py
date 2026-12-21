@@ -88,12 +88,19 @@ def build_scenario_understanding(scenario: str) -> dict[str, Any]:
     for statement in statements:
         is_question = statement.endswith("?")
         is_unknown = bool(UNCERTAINTY_CUES.search(statement)) or is_question
-        is_constraint = bool(CONSTRAINT_CUES.search(statement)) and not is_unknown
+        is_constraint = bool(CONSTRAINT_CUES.search(statement))
         is_time = bool(TIME_CUES.search(statement))
 
         if is_unknown:
             unknowns.append(statement)
             add("UNKNOWN", statement, "unknown")
+            # A sentence can state a limit and still be uncertain (e.g.
+            # "budget must not exceed 10k, exact figure unconfirmed"). Keep
+            # the limit visible instead of discarding it as pure unknown.
+            if is_constraint:
+                constraints.append(statement)
+            if is_time:
+                time_constraints.append(statement)
             continue
 
         facts.append(statement)

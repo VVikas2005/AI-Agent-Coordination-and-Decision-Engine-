@@ -16,17 +16,22 @@ def validate_plan(plan: dict[str, Any], scenario: str) -> list[dict[str, str]]:
     issues = []
     if not as_text(plan.get("objective")):
         issues.append({"agent": "planning", "field": "objective", "issue": "Objective is missing.", "severity": "error"})
-    if not as_list(plan.get("constraints")) and not as_list(plan.get("assumptions")):
-        issues.append({"agent": "planning", "field": "constraints", "issue": "No constraints or assumptions identified; state unknowns explicitly.", "severity": "warning"})
+    if not as_list(plan.get("constraints")) and not as_list(plan.get("mandatory_constraints")):
+        issues.append({"agent": "planning", "field": "constraints", "issue": "No constraints were recorded even though constraints may be present in the scenario.", "severity": "warning"})
     if not as_list(plan.get("success_criteria")) and not as_list(plan.get("evaluation_criteria")):
         issues.append({"agent": "planning", "field": "success_criteria", "issue": "Success/evaluation criteria are missing.", "severity": "warning"})
     if not as_list(plan.get("tasks")):
         issues.append({"agent": "planning", "field": "tasks", "issue": "Task decomposition is missing.", "severity": "warning"})
-    # decision type sanity for common cases
+    # Decision type is model-labelled and domain-neutral. Only flag a genuine
+    # contradiction: a pure "launch"/"delivery" label for a supplier-delay
+    # scenario that names neither delay nor risk. Previously any label
+    # containing "launch" produced a false error when "supplier" was absent.
     dtype = as_text(plan.get("decision_type")).lower()
     s = scenario.lower()
-    if "supplier" in s and "delay" in s and "launch" in dtype and "supplier" not in dtype:
-        issues.append({"agent": "planning", "field": "decision_type", "issue": "Decision type appears mismatched to the scenario (supplier delay classified as launch).", "severity": "error"})
+    if "supplier" in s and "delay" in s:
+        delay_cues = ("delay", "risk", "disrupt", "mitigat", "contingen", "expedit")
+        if ("launch" in dtype or "delivery" in dtype) and not any(cue in dtype for cue in delay_cues):
+            issues.append({"agent": "planning", "field": "decision_type", "issue": "Decision type labels a supplier delay as a pure launch/delivery decision; include delay/risk framing.", "severity": "warning"})
     return issues
 
 
@@ -63,12 +68,14 @@ def validate_analysis(analysis: dict[str, Any], plan: dict[str, Any]) -> list[di
             if opt.get("cost_amount") is not None
             else opt.get("estimated_cost_amount")
         )
+        if cost is not None and cost < 0:
+            issues.append({"agent": "analysis", "field": "budget", "issue": f"Option '{name}' has a negative cost; costs must be non-negative.", "severity": "error"})
         if budget is not None and cost is not None and cost > budget:
             # not an error by itself but must be flagged
             if not _contains_any(as_text(opt.get("feasibility")) + " " + " ".join(as_list(opt.get("risks"))), ["over budget", "exceeds budget", "not feasible", "budget"]):
                 issues.append({"agent": "analysis", "field": "budget", "issue": f"Option '{name}' exceeds stated budget but is not flagged as budget-infeasible.", "severity": "warning"})
-        # invented numbers check: if no numeric facts in scenario/budget and option has precise cost
-        if cost is not None and budget is None and not as_text(opt.get("cost_basis")):
+        # invented numbers check: a numeric cost always needs a stated basis
+        if cost is not None and not as_text(opt.get("cost_basis")):
             issues.append({"agent": "analysis", "field": "cost", "issue": f"Option '{name}' includes a numeric cost without stated basis; mark cost as unknown or provide basis.", "severity": "warning"})
         if not as_list(opt.get("risks")):
             issues.append({"agent": "analysis", "field": "risks", "issue": f"Option '{name}' has no risks listed.", "severity": "warning"})
@@ -82,6 +89,30 @@ def validate_decision(decision: dict[str, Any], plan: dict[str, Any], analysis: 
     selected = as_text(decision.get("selected_option") or decision.get("decision") or decision.get("recommendation"))
     if not selected:
         issues.append({"agent": "decision", "field": "decision", "issue": "No selected option/decision provided.", "severity": "error"})
+    options = [o for o in (analysis.get("options") or []) if isinstance(o, dict)]
+    selected_option = next(
+        (o for o in options if as_text(o.get("name")).casefold() in selected.casefold()
+         and as_text(o.get("name"))),
+        None,
+    )
+    if options and selected_option is None:
+        issues.append({"agent": "decision", "field": "selected_option", "issue": "Selected option does not match any alternative from the Analysis Agent.", "severity": "warning"})
+    if selected_option is not None:
+        risks = [r for r in (selected_option.get("risks") or []) if isinstance(r, dict)]
+        high_risks = [r for r in risks if as_text(r.get("severity")).lower() in {"high", "critical"}]
+        mitigation_text = " ".join(as_text(r.get("mitigation")) for r in high_risks).strip()
+        # A concrete mitigation does not have to use one of a fixed set of
+        # keywords (e.g. "contact alternative suppliers" is a valid action).
+        # Only empty/placeholder mitigation is a consistency error.
+        fallback_mitigations = " ".join(as_list(decision.get("mitigations")) + as_list(decision.get("decision_triggers"))).strip()
+        generic = {"", "none", "n/a", "na", "unknown", "tbd", "not specified"}
+        effective = mitigation_text or fallback_mitigations
+        if high_risks and (effective.lower() in generic or len(effective) < 8):
+            issues.append({"agent": "decision", "field": "risk_consistency", "issue": "Selected option carries high/critical risks without a concrete mitigation or review trigger.", "severity": "error"})
+        violations = as_list(selected_option.get("constraint_violations"))
+        mandatory = [c for c in as_list(plan.get("mandatory_constraints"))]
+        if violations and mandatory:
+            issues.append({"agent": "decision", "field": "constraint_check", "issue": "Selected option is marked as violating a mandatory constraint; do not recommend it as final.", "severity": "error"})
     outcome = as_text(decision.get("decision_outcome") or decision.get("outcome")).lower()
     if outcome and outcome not in {"final", "conditional", "insufficient_information", "insufficient information"}:
         issues.append({"agent": "decision", "field": "decision_outcome", "issue": "Decision outcome must be final, conditional, or insufficient_information.", "severity": "warning"})
@@ -111,10 +142,19 @@ def validate_report(report: dict[str, Any], decision: dict[str, Any]) -> list[di
     rec = as_text(report.get("final_recommendation") or report.get("recommendation"))
     if not rec:
         issues.append({"agent": "response", "field": "final_recommendation", "issue": "Final recommendation is missing from report.", "severity": "error"})
-    # contradiction: decision says insufficient but report gives confident final
+    # Any non-final outcome must carry conditional/verification language.
     outcome = as_text(decision.get("decision_outcome")).lower()
-    if "insufficient" in outcome and rec and not _contains_any(rec.lower(), ["verify", "confirm", "collect", "insufficient", "pending", "before"]):
-        issues.append({"agent": "response", "field": "final_recommendation", "issue": "Report gives a final recommendation while decision outcome is insufficient_information.", "severity": "error"})
+    provisional = ("insufficient", "conditional", "escalation", "reject", "deferred")
+    conditional_language = ["verify", "confirm", "collect", "insufficient", "pending", "before", "if ", "conditional", "review", "reassess", "trigger"]
+    if any(k in outcome for k in provisional) and rec and not _contains_any(rec.lower(), conditional_language):
+        issues.append({"agent": "response", "field": "final_recommendation", "issue": "Report gives an unconditional recommendation while the decision outcome is provisional.", "severity": "error"})
+    # Report recommendation must name the Decision Agent's selected option.
+    selected = as_text(decision.get("selected_option"))
+    decision_text = as_text(decision.get("decision"))
+    # The Decision Agent may phrase the decision as a full sentence rather
+    # than repeating the option label. Either form is a consistent handoff.
+    if selected and rec and selected.casefold() not in rec.casefold() and decision_text.casefold() not in rec.casefold():
+        issues.append({"agent": "response", "field": "final_recommendation", "issue": "Report recommendation names a different option than the Decision Agent selected.", "severity": "warning"})
     for field in ("original_objective", "risk_assessment", "assumptions_and_limitations", "human_review"):
         if field == "risk_assessment":
             has_risk = bool(report.get("risk_assessment") or report.get("risks_and_mitigation"))

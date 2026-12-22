@@ -635,6 +635,21 @@
   opacity: 0.9;
 }
 
+.au-google-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.au-google-slot {
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
 .au-spinner {
   width: 15px;
   height: 15px;

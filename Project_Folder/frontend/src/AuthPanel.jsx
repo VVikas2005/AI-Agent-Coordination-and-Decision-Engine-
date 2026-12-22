@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "./api";
 import "./AuthPage.css";
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 
 const AGENTS = [
   { id: "planning", step: "01", name: "Planning", cue: "Scope & constraints" },
@@ -135,6 +137,124 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recoverySubmitted, setRecoverySubmitted] = useState(false);
+  const [googleReady, setGoogleReady] = useState(false);
+  const googleButtonRef = useRef(null);
+  const rememberRef = useRef(remember);
+  const onAuthenticatedRef = useRef(onAuthenticated);
+
+  useEffect(() => {
+    rememberRef.current = remember;
+  }, [remember]);
+
+  useEffect(() => {
+    onAuthenticatedRef.current = onAuthenticated;
+  }, [onAuthenticated]);
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || view !== "login") {
+      setGoogleReady(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    function handleCredential(response) {
+      const credential = response?.credential;
+      if (!credential) {
+        setError("Google sign-in did not return a credential. Please try again.");
+        return;
+      }
+      setError("");
+      setNotice(null);
+      setIsSubmitting(true);
+      apiRequest("/api/auth/google", null, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential }),
+      })
+        .then((session) => {
+          if (!cancelled) {
+            onAuthenticatedRef.current(session, rememberRef.current);
+          }
+        })
+        .catch((requestError) => {
+          if (!cancelled) {
+            setError(
+              requestError instanceof Error
+                ? requestError.message
+                : "Unable to sign in with Google.",
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setIsSubmitting(false);
+          }
+        });
+    }
+
+    function renderGoogleButton() {
+      if (cancelled || !googleButtonRef.current || !window.google?.accounts?.id) {
+        return;
+      }
+      googleButtonRef.current.innerHTML = "";
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleCredential,
+        ux_mode: "popup",
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      const buttonWidth = Math.min(
+        360,
+        Math.max(280, Math.floor((googleButtonRef.current.parentElement?.clientWidth || 360))),
+      );
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        type: "standard",
+        theme: "filled_black",
+        size: "large",
+        text: "continue_with",
+        shape: "pill",
+        width: buttonWidth,
+        logo_alignment: "left",
+      });
+      setGoogleReady(true);
+    }
+
+    const existing = document.querySelector("script[data-google-gsi='true']");
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (existing) {
+      existing.addEventListener("load", renderGoogleButton);
+      return () => {
+        cancelled = true;
+        existing.removeEventListener("load", renderGoogleButton);
+      };
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.dataset.googleGsi = "true";
+    script.onload = renderGoogleButton;
+    script.onerror = () => {
+      if (!cancelled) {
+        setGoogleReady(false);
+      }
+    };
+    document.head.appendChild(script);
+
+    return () => {
+      cancelled = true;
+      script.onload = null;
+    };
+  }, [view]);
 
   const isRecovery = view === "forgot" || view === "reset";
   const copy = VIEW_COPY[view];
@@ -569,15 +689,26 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
               {view === "login" && (
                 <>
                   <div className="au-divider">or continue with</div>
-                  <button
-                    type="button"
-                    className="au-btn au-btn-ghost"
-                    onClick={handleGoogle}
-                    disabled={isSubmitting}
-                  >
-                    <GoogleGlyph />
-                    Google
-                  </button>
+                  {GOOGLE_CLIENT_ID ? (
+                    <div className="au-google-wrap">
+                      <div ref={googleButtonRef} className="au-google-slot" />
+                      {!googleReady && (
+                        <p className="au-footnote" role="status">
+                          Loading Google sign-in...
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="au-btn au-btn-ghost"
+                      onClick={handleGoogle}
+                      disabled={isSubmitting}
+                    >
+                      <GoogleGlyph />
+                      Google
+                    </button>
+                  )}
                 </>
               )}
             </form>

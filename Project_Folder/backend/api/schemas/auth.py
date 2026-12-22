@@ -25,6 +25,10 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=1, max_length=4096)
+
+
 class UserResponse(BaseModel):
     id: str
     username: str

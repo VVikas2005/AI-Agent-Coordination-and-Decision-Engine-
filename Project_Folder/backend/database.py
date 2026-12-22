@@ -18,6 +18,18 @@ def initialize_database(database: Database) -> None:
     reviews = database["scenario_reviews"]
 
     users.create_index("username_normalized", unique=True)
+    users.create_index(
+        "google_sub",
+        unique=True,
+        partialFilterExpression={"google_sub": {"$type": "string"}},
+        name="unique_google_sub",
+    )
+    users.create_index(
+        "email_normalized",
+        unique=True,
+        partialFilterExpression={"email_normalized": {"$type": "string"}},
+        name="unique_email_normalized",
+    )
     sessions.create_index("token_hash", unique=True)
     sessions.create_index("expires_at", expireAfterSeconds=0)
     reviews.create_index([("status", ASCENDING), ("created_at", ASCENDING)])

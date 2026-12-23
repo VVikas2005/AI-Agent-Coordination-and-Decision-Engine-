@@ -65,7 +65,6 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         ),
         approval_reason=review.get("approval_reason"),
         review_action=review.get("review_action"),
-        review_note=review.get("review_note"),
         reviewed_by_username=review.get("reviewed_by_username"),
         reviewed_at=review.get("reviewed_at"),
         run_id=review.get("run_id"),

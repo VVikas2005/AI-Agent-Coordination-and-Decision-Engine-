@@ -28,8 +28,6 @@ _ACTION_TRANSITIONS: dict[str, str] = {
     "approve_ai": "approved",
     "edit_approve": "approved",
     "manual": "approved",
-    "request_info": "needs_clarification",
-    "reject": "rejected",
 }
 
 
@@ -47,7 +45,6 @@ def _to_admin_review_item(review: dict[str, Any]) -> AdminReviewItem:
         approval_reason=review.get("approval_reason")
         or ("Direct auto-approved run." if review.get("status") == "approved" else "Administrator review was requested."),
         review_action=review.get("review_action"),
-        review_note=review.get("review_note"),
         reviewed_by_username=review.get("reviewed_by_username"),
         reviewed_at=review.get("reviewed_at"),
         audit_log=review.get("audit_log") or [],
@@ -64,7 +61,7 @@ def _to_admin_review_item(review: dict[str, Any]) -> AdminReviewItem:
 @router.get("/reviews", response_model=list[AdminReviewItem])
 def list_pending_reviews(
     status_filter: Literal[
-        "pending_review", "approved", "needs_clarification", "rejected", "all"
+"pending_review", "approved", "all"
     ] = Query(default="pending_review", alias="status"),
     q: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=100, ge=1, le=200),
@@ -82,7 +79,6 @@ def list_pending_reviews(
                 {"scenario": {"$regex": pattern, "$options": "i"}},
                 {"run_id": {"$regex": pattern, "$options": "i"}},
                 {"approval_reason": {"$regex": pattern, "$options": "i"}},
-                {"review_note": {"$regex": pattern, "$options": "i"}},
             ]
         }
         filters = {"$and": [filters, text_filter]} if filters else text_filter
@@ -142,7 +138,7 @@ def publish_review(
     if review is None:
         raise HTTPException(status_code=404, detail="Review not found.")
     current_status = review.get("status")
-    if current_status not in {"pending_review", "needs_clarification"}:
+    if current_status != "pending_review":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This review is no longer pending.",
@@ -157,12 +153,10 @@ def publish_review(
         recommendation = None
 
     now = datetime.now(timezone.utc)
-    note = action.note or ""
     audit_entry = {
         "action": action.action,
         "actor_id": admin["id"],
         "actor_username": admin["username"],
-        "note": note,
         "from_status": current_status,
         "to_status": target_status,
         "timestamp": now,
@@ -183,7 +177,6 @@ def publish_review(
                 review_action=action.action,
                 recommendation=persisted_rec,
                 review_status=target_status,
-                review_note=note or None,
                 reviewed_by_username=admin["username"],
                 reviewed_at=now,
             )
@@ -208,7 +201,6 @@ def publish_review(
             run_updates: dict[str, Any] = {
                 "review_status": target_status,
                 "review_action": action.action,
-                "review_note": note or None,
                 "reviewed_by_username": admin["username"],
                 "reviewed_at": now,
             }
@@ -242,7 +234,7 @@ def publish_review(
     updated = database["scenario_reviews"].find_one_and_update(
         {
             "_id": review["_id"],
-            "status": {"$in": ["pending_review", "needs_clarification"]},
+            "status": "pending_review",
         },
         {
             "$set": {
@@ -252,7 +244,6 @@ def publish_review(
                 "reviewed_by_username": admin["username"],
                 "reviewed_at": now,
                 "review_action": action.action,
-                "review_note": note or None,
             },
             "$push": {"audit_log": audit_entry},
         },
@@ -269,5 +260,4 @@ def publish_review(
         status=target_status,
         review_action=action.action,
         recommendation=updated.get("final_recommendation"),
-        review_note=updated.get("review_note"),
     )

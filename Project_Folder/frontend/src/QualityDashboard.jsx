@@ -222,8 +222,6 @@ function QualityDashboard({
                 { label: "AI approved", value: reviews.ai_approved ?? 0, tone: "green" },
                 { label: "Edited & approved", value: reviews.edited_approved ?? 0, tone: "mint" },
                 { label: "Manual published", value: reviews.manual_published ?? 0, tone: "amber" },
-                { label: "Clarification requested", value: reviews.needs_clarification ?? 0, tone: "amber" },
-                { label: "Rejected", value: reviews.rejected ?? 0, tone: "rose" },
                 { label: "Direct approved", value: reviews.direct_approved ?? 0, tone: "mint" },
                 { label: "Pending", value: reviews.pending ?? 0, tone: "slate" },
               ]}

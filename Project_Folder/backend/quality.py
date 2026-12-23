@@ -28,16 +28,12 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
     items = list(reviews)
     total = len(items)
     pending = sum(1 for review in items if review.get("status") == "pending_review")
-    rejected = sum(1 for review in items if review.get("status") == "rejected")
-    needs_clarification = sum(
-        1 for review in items if review.get("status") == "needs_clarification"
-    )
     review_required = sum(
         1
         for review in items
         if review.get("approval_reason")
         or review.get("review_action")
-        or review.get("status") in {"pending_review", "rejected", "needs_clarification"}
+        or review.get("status") == "pending_review"
     )
     direct_approved = sum(
         1
@@ -61,7 +57,7 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
     manual_published = sum(
         1 for review in published if review.get("review_action") == "manual"
     )
-    decided = ai_approved + edited_approved + manual_published + rejected + needs_clarification
+    decided = ai_approved + edited_approved + manual_published
 
     turnarounds_ms: list[int] = []
     for review in items:
@@ -80,8 +76,6 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "ai_approved": ai_approved,
         "edited_approved": edited_approved,
         "manual_published": manual_published,
-        "rejected": rejected,
-        "needs_clarification": needs_clarification,
         "ai_approval_rate": _rate(ai_approved, decided),
         "manual_override_rate": _rate(manual_published + edited_approved, decided),
         "average_review_time_ms": (

@@ -23,16 +23,12 @@ function formatDate(value) {
 const STATUS_LABELS = {
   pending_review: "Pending review",
   approved: "Approved",
-  needs_clarification: "Clarification requested",
-  rejected: "Rejected",
 };
 
 const ACTION_LABELS = {
   approve_ai: "Approved AI draft",
   edit_approve: "Edited & approved",
   manual: "Manual override",
-  request_info: "Clarification requested",
-  reject: "Rejected",
 };
 
 function AdminDashboard({ token, currentUser, onLogout }) {
@@ -42,7 +38,6 @@ function AdminDashboard({ token, currentUser, onLogout }) {
   const [historyFilter, setHistoryFilter] = useState("all");
   const [historyQuery, setHistoryQuery] = useState("");
   const [recommendations, setRecommendations] = useState({});
-  const [notes, setNotes] = useState({});
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busyReview, setBusyReview] = useState("");
@@ -131,13 +126,9 @@ function AdminDashboard({ token, currentUser, onLogout }) {
     setMessage("");
     try {
       const recText = (recommendations[review.id] || "").trim();
-      const noteText = (notes[review.id] || "").trim();
       const payload = { action };
       if (action === "manual" || action === "edit_approve") {
         payload.recommendation = recText;
-      }
-      if (noteText) {
-        payload.note = noteText;
       }
       await apiRequest(`/api/admin/reviews/${review.id}/publish`, token, {
         method: "POST",
@@ -149,16 +140,9 @@ function AdminDashboard({ token, currentUser, onLogout }) {
         approve_ai: `Approved AI recommendation for ${review.username}.`,
         edit_approve: `Published edited recommendation for ${review.username}.`,
         manual: `Published manual recommendation for ${review.username}.`,
-        request_info: `Requested clarification from ${review.username}.`,
-        reject: `Rejected submission from ${review.username}.`,
       }[action];
       setMessage(actionNotice || `Updated review for ${review.username}.`);
       setRecommendations((current) => {
-        const next = { ...current };
-        delete next[review.id];
-        return next;
-      });
-      setNotes((current) => {
         const next = { ...current };
         delete next[review.id];
         return next;
@@ -246,8 +230,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                 <span className="step-label">ADMIN / GOVERNANCE GATE</span>
                 <h1>Decision approvals</h1>
                 <p>
-                  Approve AI drafts, edit before publishing, request clarification,
-                  or reject unsafe recommendations. Every action is logged.
+                  Approve AI drafts, edit before publishing, or publish a manual recommendation. Every action is logged.
                 </p>
               </div>
               <button
@@ -270,7 +253,6 @@ function AdminDashboard({ token, currentUser, onLogout }) {
               <div className="review-queue">
                 {reviews.map((review) => {
                   const recText = recommendations[review.id] || "";
-                  const noteText = notes[review.id] || "";
                   const isBusy = busyReview === review.id;
                   return (
                     <article className="review-card" key={review.id}>
@@ -366,23 +348,6 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                         placeholder="Click 'Edit AI draft' above to modify the AI output, or write a brand-new manual recommendation..."
                       />
 
-                      <label className="manual-label" htmlFor={`note-${review.id}`}>
-                        Governance note (optional for approval, required to request clarification or reject)
-                      </label>
-                      <textarea
-                        id={`note-${review.id}`}
-                        value={noteText}
-                        onChange={(event) =>
-                          setNotes((current) => ({
-                            ...current,
-                            [review.id]: event.target.value,
-                          }))
-                        }
-                        rows={2}
-                        maxLength={1000}
-                        placeholder="Explain what clarification is needed, why this was rejected, or leave a note for the audit log..."
-                      />
-
                       <div className="review-actions review-actions--governance">
                         <button
                           className="submit-button review-approve"
@@ -408,22 +373,6 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                         >
                           Publish manual
                         </button>
-                        <button
-                          className="submit-button review-clarify"
-                          type="button"
-                          disabled={isBusy || !noteText.trim()}
-                          onClick={() => void submitReviewAction(review, "request_info")}
-                        >
-                          Request clarification
-                        </button>
-                        <button
-                          className="submit-button review-reject"
-                          type="button"
-                          disabled={isBusy || !noteText.trim()}
-                          onClick={() => void submitReviewAction(review, "reject")}
-                        >
-                          Reject
-                        </button>
                       </div>
 
                       {isBusy && (
@@ -446,8 +395,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                 <span className="step-label">AUDIT LOG &amp; DECISIONS</span>
                 <h1>Review history</h1>
                 <p>
-                  Inspect past approvals, manual overrides, clarification requests,
-                  rejections, and the full audit trail.
+                  Inspect past approvals, manual overrides, and the full audit trail.
                 </p>
               </div>
               <form
@@ -482,8 +430,6 @@ function AdminDashboard({ token, currentUser, onLogout }) {
               {[
                 ["all", "All"],
                 ["approved", "Approved"],
-                ["needs_clarification", "Clarification requested"],
-                ["rejected", "Rejected"],
                 ["pending_review", "Pending"],
               ].map(([value, label]) => (
                 <button
@@ -526,13 +472,11 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                             className={`report-badge ${
                               review.status === "approved"
                                 ? "report-badge--ok"
-                                : review.status === "rejected"
-                                  ? "report-badge--bad"
-                                  : "report-badge--warn"
+                                : "report-badge--warn"
                             }`}
                           >
                             {ACTION_LABELS[review.review_action] ||
-                              (review.status === "approved" ? "Auto-published" : STATUS_LABELS[review.status])}
+                              (review.status === "approved" ? "Auto-published" : STATUS_LABELS[review.status] || review.status)}
                           </span>
                           {review.reviewed_by_username ? (
                             <span className="report-badge">
@@ -550,13 +494,6 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                       <strong>Scenario</strong>
                       <p>{review.scenario}</p>
                     </div>
-
-                    {review.review_note ? (
-                      <div className="review-reason">
-                        <strong>Governance note</strong>
-                        <p>{review.review_note}</p>
-                      </div>
-                    ) : null}
 
                     {review.final_recommendation ? (
                       <div className="review-draft">
@@ -581,7 +518,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                                 {entry.from_status ? `${entry.from_status} → ` : ""}
                                 {entry.to_status}
                               </span>
-                              {entry.note ? <p>{entry.note}</p> : null}
+
                             </li>
                           ))}
                         </ol>

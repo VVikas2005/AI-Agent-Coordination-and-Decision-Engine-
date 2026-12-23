@@ -828,30 +828,15 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   </div>
                 ) : result?.status && result.status !== "approved" ? (
                   <>
-                    <div className={`pending-state pending-state--${result.status}`} role="status">
-                      <span className="pending-icon" aria-hidden="true">{result.status === "rejected" ? "×" : "!"}</span>
-                      <h3>
-                        {result.status === "needs_clarification"
-                          ? "Clarification requested by administrator"
-                          : result.status === "rejected"
-                            ? "Recommendation rejected"
-                            : "Waiting for administrator review"}
-                      </h3>
+                    <div className={`pending-state pending-state--${result.status || "pending_review"}`} role="status">
+                      <span className="pending-icon" aria-hidden="true">!</span>
+                      <h3>Waiting for administrator review</h3>
                       <p>
-                        {result.review_note ||
-                          result.approval_reason ||
-                          (result.status === "needs_clarification"
-                            ? "An administrator requested more information before publishing a recommendation."
-                            : result.status === "rejected"
-                              ? "An administrator rejected this draft recommendation."
-                              : "This decision needs an additional review.")}
+                        {result.approval_reason ||
+                          "This decision needs an additional review."}
                       </p>
                       <p className="pending-note">
-                        {result.status === "needs_clarification"
-                          ? "Update the scenario with the requested details and resubmit, or wait for an administrator to take further action."
-                          : result.status === "rejected"
-                            ? "Review the governance note above. You can submit a revised scenario if needed."
-                            : "The recommendation will appear here after an admin approves the AI draft or publishes a manual recommendation."}
+                        The recommendation will appear here after an admin approves the AI draft or publishes a manual recommendation.
                       </p>
                       {result.reviewed_by_username ? (
                         <p className="pending-note">Reviewed by {result.reviewed_by_username}.</p>
@@ -882,9 +867,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           Saved to MongoDB &middot; {result.run_id}
                         </p>
                       )}
-                      {result.review_note ? (
-                        <p className="run-reference">Governance note: {result.review_note}</p>
-                      ) : null}
                       {result.memory_matches?.length > 0 ? (
                         <div className="memory-reference memory-reference-panel">
                           <p className="memory-reference-title">

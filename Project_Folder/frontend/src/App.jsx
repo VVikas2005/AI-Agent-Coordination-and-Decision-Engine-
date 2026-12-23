@@ -851,14 +851,23 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   <div className="analysis-result">
                     <article className="recommendation-card">
                       <div className="recommendation-head-row">
-                        <span className="result-label">FINAL RECOMMENDATION</span>
+                        <span className="result-label">{result.review_action === "manual" ? "MANUAL RECOMMENDATION" : "FINAL RECOMMENDATION"}</span>
                         <div className="report-badges">
-                          {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
-                          {result.confidence ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
-                          <span className={`report-badge ${result.requires_approval || result.approval_reason ? "report-badge--warn" : "report-badge--ok"}`}>
-                            Human review: {result.requires_approval || result.approval_reason ? "Required" : "Not required"}
-                          </span>
-                          {result.review_action ? <span className="report-badge report-badge--ok">Review: {String(result.review_action).replaceAll('_', ' ')}</span> : null}
+                          {result.review_action === "manual" ? (
+                            <>
+                              <span className="report-badge report-badge--ok">Human approved: Yes</span>
+                              <span className="report-badge report-badge--ok">Manual recommendation</span>
+                            </>
+                          ) : (
+                            <>
+                              {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
+                              {result.confidence ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
+                              <span className={`report-badge ${result.requires_approval || result.approval_reason ? "report-badge--warn" : "report-badge--ok"}`}>
+                                Human review: {result.requires_approval || result.approval_reason ? "Required" : "Not required"}
+                              </span>
+                              {result.review_action ? <span className="report-badge report-badge--ok">Review: {String(result.review_action).replaceAll('_', ' ')}</span> : null}
+                            </>
+                          )}
                         </div>
                       </div>
                       <p>{cleanText(result.recommendation)}</p>
@@ -891,9 +900,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       ) : null}
                     </article>
 
-                    <EvidencePanel evidence={result.evidence} />
+                    {result.review_action !== "manual" && <EvidencePanel evidence={result.evidence} />}
 
-                    <ReportDetails result={result} />
+                    {result.review_action !== "manual" && <ReportDetails result={result} />}
 
                     {result.run_id || result.id ? (
                       <BriefExport result={result} />
@@ -1261,6 +1270,7 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
   const detail = AGENT_DETAILS[active.id] || {};
   const latestAgentOutput =
     result?.agents?.find((agent) => agent.id === active.id) || null;
+  const isManualRecommendation = result?.review_action === "manual";
   const chartItems = (result?.agents || []).map((agent, index) => {
     const meta = AGENT_DETAILS[agent.id] || {};
     return {
@@ -1297,11 +1307,13 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
         </div>
         <div className="intro-side-card">
           <span className="step-label">LATEST RUN</span>
-          <strong>{result?.run_id ? "Run loaded" : "No run yet"}</strong>
+          <strong>{isManualRecommendation ? "Manual recommendation" : result?.run_id ? "Run loaded" : "No run yet"}</strong>
           <p>
-            {result?.run_id
-              ? "Select an agent to see its latest output and compare contribution by word count."
-              : "Run a scenario in Workspace to see per-agent outputs and charts here."}
+            {isManualRecommendation
+              ? "This run was published as a manual recommendation by an administrator. AI agent outputs are not shown."
+              : result?.run_id
+                ? "Select an agent to see its latest output and compare contribution by word count."
+                : "Run a scenario in Workspace to see per-agent outputs and charts here."}
           </p>
           {result?.run_id ? (
             <button type="button" className="ghost-link-btn" onClick={onOpenWorkspace}>
@@ -1408,9 +1420,13 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             </div>
             {latestAgentOutput ? (
               <p className="agent-latest-text">{cleanText(latestAgentOutput.analysis)}</p>
+            ) : isManualRecommendation ? (
+              <p className="agent-latest-empty">
+                Manual recommendation: this result was published by an administrator, so AI agent outputs are not shown.
+              </p>
             ) : (
               <p className="agent-latest-empty">
-                No run output yet. Submit a scenario in Workspace to see this agent’s real output here.
+                No run output yet. Submit a scenario in Workspace to see this agent's real output here.
               </p>
             )}
           </div>
@@ -1425,6 +1441,8 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             </div>
             {chartItems.length > 0 ? (
               <MiniBarChart items={chartItems} ariaLabel="Word count by agent for the latest run" />
+            ) : isManualRecommendation ? (
+              <p className="agent-latest-empty">Manual recommendation - no AI agent output chart.</p>
             ) : (
               <p className="agent-latest-empty">Run a scenario to generate chart data.</p>
             )}

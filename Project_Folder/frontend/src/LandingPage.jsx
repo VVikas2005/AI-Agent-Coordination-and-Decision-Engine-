@@ -117,7 +117,7 @@ function prefersReducedMotion() {
 
 function LandingPage({ onSignIn }) {
   const [sampleIndex, setSampleIndex] = useState(0);
-  const [stage, setStage] = useState(AGENTS.length);
+  const [stage, setStage] = useState(-1); // not started until Run sample is clicked
   const timers = useRef([]);
   const landingRef = useRef(null);
 
@@ -350,7 +350,12 @@ function LandingPage({ onSignIn }) {
                     role="tab"
                     aria-selected={index === sampleIndex}
                     className={`lg-chip${index === sampleIndex ? " is-active" : ""}`}
-                    onClick={() => runSample(index)}
+                    onClick={() => {
+                      timers.current.forEach((timer) => window.clearTimeout(timer));
+                      timers.current = [];
+                      setSampleIndex(index);
+                      setStage(-1);
+                    }}
                   >
                     {item.chip}
                   </button>
@@ -361,8 +366,9 @@ function LandingPage({ onSignIn }) {
                 className="lg-btn lg-btn-primary lg-demo-run"
                 type="button"
                 onClick={() => runSample(sampleIndex)}
+                disabled={stage >= 0 && stage < AGENTS.length}
               >
-                {stage < AGENTS.length ? "Running…" : "Run sample"}
+                {stage >= 0 && stage < AGENTS.length ? "Running..." : "Run sample"}
               </button>
               <p className="lg-demo-note">Canned preview · no server call</p>
             </div>
@@ -388,7 +394,7 @@ function LandingPage({ onSignIn }) {
                 })}
               </ol>
 
-              {stage === AGENTS.length && (
+              {stage === AGENTS.length ? (
                 <div className="lg-brief">
                   <div className="lg-brief-head">
                     <span>Decision brief</span>
@@ -422,7 +428,15 @@ function LandingPage({ onSignIn }) {
                     </p>
                   )}
                 </div>
-              )}
+              ) : stage === -1 ? (
+                <div className="lg-brief lg-brief--placeholder">
+                  <div className="lg-brief-head">
+                    <span>Decision brief</span>
+                    <span className="lg-badge">Not run yet</span>
+                  </div>
+                  <p className="lg-brief-review">Click "Run sample" to see the agent output.</p>
+                </div>
+              ) : null}
             </div>
           </div>
         </section>

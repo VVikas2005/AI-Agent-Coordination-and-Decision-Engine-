@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" fill="none">
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3d8565" stop-opacity="0.45" />
+      <stop offset="1" stop-color="#0b1f18" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ribbon" x1="0" y1="450" x2="1600" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7fd1ae" stop-opacity="0.1" />
+      <stop offset="0.35" stop-color="#7fd1ae" stop-opacity="0.95" />
+      <stop offset="0.7" stop-color="#3d8565" stop-opacity="0.9" />
+      <stop offset="1" stop-color="#e0a458" stop-opacity="0.8" />
+    </linearGradient>
+    <linearGradient id="ribbonSoft" x1="0" y1="450" x2="1600" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7fd1ae" stop-opacity="0" />
+      <stop offset="0.4" stop-color="#7fd1ae" stop-opacity="0.4" />
+      <stop offset="1" stop-color="#e0a458" stop-opacity="0.35" />
+    </linearGradient>
+    <filter id="blur" x="-40%" y="-120%" width="180%" height="340%">
+      <feGaussianBlur stdDeviation="18" />
+    </filter>
+  </defs>
+
+  <ellipse cx="800" cy="480" rx="760" ry="360" fill="url(#glow)" />
+
+  <path
+    d="M-60 540 C 220 400, 380 660, 640 500 S 1080 320, 1330 480 S 1580 610, 1670 520"
+    stroke="url(#ribbon)"
+    stroke-width="70"
+    stroke-linecap="round"
+    opacity="0.22"
+    filter="url(#blur)"
+  />
+  <path
+    d="M-60 520 C 220 382, 380 640, 640 482 S 1080 302, 1330 462 S 1580 592, 1670 502"
+    stroke="url(#ribbon)"
+    stroke-width="12"
+    stroke-linecap="round"
+    opacity="0.5"
+  />
+  <path
+    d="M-60 520 C 220 382, 380 640, 640 482 S 1080 302, 1330 462 S 1580 592, 1670 502"
+    stroke="url(#ribbonSoft)"
+    stroke-width="2"
+    stroke-linecap="round"
+    opacity="0.9"
+  />
+  <path
+    d="M-60 566 C 220 428, 380 686, 640 528 S 1080 348, 1330 508 S 1580 638, 1670 548"
+    stroke="url(#ribbonSoft)"
+    stroke-width="1.4"
+    stroke-linecap="round"
+    stroke-dasharray="3 10"
+    opacity="0.55"
+  />
+
+  <g fill="#7fd1ae" opacity="0.7">
+    <circle cx="300" cy="505" r="2.6" />
+    <circle cx="520" cy="560" r="2" />
+    <circle cx="760" cy="430" r="2.8" />
+    <circle cx="1000" cy="380" r="2.2" />
+    <circle cx="1210" cy="430" r="2.6" />
+    <circle cx="1420" cy="540" r="2" />
+  </g>
+  <g fill="#e0a458" opacity="0.7">
+    <circle cx="1120" cy="410" r="2.4" />
+    <circle cx="1340" cy="492" r="2.6" />
+    <circle cx="1490" cy="560" r="2" />
+  </g>
+</svg>

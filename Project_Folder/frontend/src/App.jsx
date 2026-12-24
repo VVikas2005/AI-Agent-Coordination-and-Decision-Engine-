@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import "./App.css";
+import "./WorkspaceUI.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
 import BriefExport from "./BriefExport";
@@ -9,6 +11,18 @@ import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
 import TemplateFields from "./ScenarioTemplates";
 import { SCENARIO_TEMPLATES } from "./templateCatalog";
+import {
+  AgentPipeline,
+  BriefSkeleton,
+  DecisionEngineCore,
+  Icon,
+  NAV_ICONS,
+  TEMPLATE_ICONS,
+  cleanInlineText,
+  getDecisionSummary,
+  getExecutiveSections,
+  getRiskSummary,
+} from "./WorkspaceVisuals";
 import { apiRequest, UNAUTHORIZED_EVENT } from "./api";
 
 const AGENT_DETAILS = {
@@ -115,24 +129,46 @@ function MiniBarChart({ items, ariaLabel, color = "#4f9376" }) {
   const width = 560;
   const height = 220;
   const padX = 28;
-  const padY = 20;
+  const padY = 22;
   const innerW = width - padX * 2;
   const innerH = height - padY * 2;
   const gap = 14;
   const barW = (innerW - gap * (items.length - 1)) / Math.max(items.length, 1);
+  const gridLevels = [0.25, 0.5, 0.75, 1];
 
   return (
     <div className="mini-chart">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
+        {gridLevels.map((level) => {
+          const gy = height - padY - level * (innerH - 18);
+          return (
+            <line
+              key={level}
+              x1={padX}
+              y1={gy}
+              x2={width - padX}
+              y2={gy}
+              className="chart-gridline"
+            />
+          );
+        })}
         <line x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} className="chart-axis" />
         {items.map((item, index) => {
           const barH = Math.max((item.value / max) * (innerH - 18), item.value > 0 ? 4 : 0);
           const x = padX + index * (barW + gap);
           const y = height - padY - barH;
           return (
-            <g key={item.label}>
-              <rect x={x} y={y} width={barW} height={barH} rx="7" fill={item.color || color} opacity={item.muted ? 0.45 : 0.9} />
-              <text x={x + barW / 2} y={Math.max(y - 6, 12)} textAnchor="middle" className="chart-value">
+            <g key={item.label} className={item.muted ? "chart-bar is-muted" : "chart-bar"}>
+              <rect
+                x={x}
+                y={y}
+                width={barW}
+                height={barH}
+                rx="6"
+                fill={item.color || color}
+                opacity={item.muted ? 0.36 : 0.94}
+              />
+              <text x={x + barW / 2} y={Math.max(y - 7, 13)} textAnchor="middle" className="chart-value">
                 {item.displayValue ?? item.value}
               </text>
               <text x={x + barW / 2} y={height - 4} textAnchor="middle" className="chart-label">
@@ -569,14 +605,38 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   }
 
   const navItems = [
-    { id: "workspace", label: "Workspace" },
-    { id: "agents", label: "Agents" },
-    { id: "history", label: "History" },
-    { id: "quality", label: "Quality" },
+    { id: "workspace", label: "Workspace", icon: NAV_ICONS.workspace },
+    { id: "agents", label: "Agents", icon: NAV_ICONS.agents },
+    { id: "history", label: "History", icon: NAV_ICONS.history },
+    { id: "quality", label: "Quality", icon: NAV_ICONS.quality },
   ];
+  const reduceMotion = useReducedMotion();
+  const briefMotion = reduceMotion
+    ? { initial: false, animate: { opacity: 1 }, exit: { opacity: 1 }, transition: { duration: 0 } }
+    : {
+        initial: { opacity: 0, y: 10 },
+        animate: { opacity: 1, y: 0 },
+        exit: { opacity: 0, y: -6 },
+        transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+      };
+  const riskSummary = getRiskSummary(result);
+  const decisionSummary = getDecisionSummary(result);
+  const evidenceCount = result?.evidence
+    ? ["facts", "constraints", "assumptions", "missing", "research_findings", "contradictions", "sources"].reduce(
+        (total, key) => total + (Array.isArray(result.evidence[key]) ? result.evidence[key].length : 0),
+        0,
+      )
+    : 0;
+  const executive = getExecutiveSections(result);
+  const executiveSections = [
+    { key: "findings", label: "Key supporting findings", icon: "search", items: executive.findings },
+    { key: "alternatives", label: "Alternative options", icon: "scale", items: executive.alternatives },
+    { key: "uncertainties", label: "Important uncertainties", icon: "alert", items: executive.uncertainties },
+    { key: "actions", label: "Recommended next actions", icon: "arrow", items: executive.nextActions },
+  ].filter((section) => section.items.length > 0);
 
   return (
-    <div className="app">
+    <div className="app ws-shell">
       <header className="topbar topbar-nav">
         <BrandMark subtitle="AI coordination platform" />
         <nav className="app-nav" aria-label="Primary">
@@ -588,7 +648,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
               onClick={() => setActivePage(item.id)}
               aria-current={activePage === item.id ? "page" : undefined}
             >
-              {item.label}
+              <Icon name={item.icon} size={15} className="app-nav-icon" />
+              <span>{item.label}</span>
               {item.id === "history" && history.length > 0 ? (
                 <span className="app-nav-count">{history.length}</span>
               ) : null}
@@ -619,11 +680,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       <main className="workspace">
         {activePage === "workspace" && (
           <>
-            <section className="intro intro-with-actions">
-              <div>
+            <section className="intro intro-with-actions workspace-hero">
+              <div className="ws-hero-copy">
                 <div className="eyebrow">
                   <span className="eyebrow-line" />
-                  ENTERPRISE SCENARIO ANALYSIS
+                  DECISION INTELLIGENCE WORKSPACE
                 </div>
                 <h1>
                   Better decisions,
@@ -631,24 +692,40 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   <span>from every angle.</span>
                 </h1>
                 <p>
-                  Describe the decision in your own words, or start from a guided
-                  template. Planning, research, analysis, decision, and response
-                  generation build on one another to create a clear decision brief.
+                  Describe a business or organizational scenario and five
+                  specialized AI agents coordinate to produce a structured
+                  decision brief — grounded in evidence, trade-offs, and human
+                  governance.
                 </p>
               </div>
-              <div className="intro-side-card">
-                <span className="step-label">WORKSPACE</span>
-                <strong>5 agents · 1 coordinated brief</strong>
-                <p>
-                  Each agent has a defined role. Open the Agents page to see how
-                  they work together.
-                </p>
+              <div className="intro-side-card ws-info-card">
+                <div className="ws-info-head">
+                  <div>
+                    <span className="ws-mono-label">WORKFLOW ASSURANCE</span>
+                    <strong>Coordinated by design</strong>
+                  </div>
+                  <DecisionEngineCore size={68} />
+                </div>
+                <ul className="ws-assurance-list">
+                  <li>
+                    <Icon name="network" size={14} />
+                    <span>Five specialized agents</span>
+                  </li>
+                  <li>
+                    <Icon name="layers" size={14} />
+                    <span>Coordinated workflow</span>
+                  </li>
+                  <li>
+                    <Icon name="lock" size={14} />
+                    <span>Human governance</span>
+                  </li>
+                </ul>
                 <button
                   type="button"
-                  className="ghost-link-btn"
+                  className="ghost-link-btn ws-info-link"
                   onClick={() => setActivePage("agents")}
                 >
-                  View agent roles <span aria-hidden="true">&rarr;</span>
+                  View agent roles <Icon name="arrow" size={14} />
                 </button>
               </div>
             </section>
@@ -656,24 +733,22 @@ function UserWorkspace({ token, currentUser, onLogout }) {
             <div className="workspace-grid">
               <section className="panel scenario-panel">
                 <div className="panel-heading">
-                  <div>
-                    <span className="step-label">01 / YOUR SCENARIO</span>
-                    <h2>What are you deciding?</h2>
+                  <div className="panel-heading-main">
+                    <div>
+                      <span className="step-label">01 / SCENARIO STUDIO</span>
+                      <h2>What are you deciding?</h2>
+                    </div>
                   </div>
-                  <span className="panel-icon" aria-hidden="true">
-                    +
-                  </span>
                 </div>
                 <p className="panel-description">
-                  Start from a template for guided input, or write the scenario
-                  yourself. Include the goal, constraints, timeline, and
+                  Describe the situation, objectives, constraints, timeline and
                   stakeholders.
                 </p>
 
                 <form onSubmit={handleSubmit}>
                   <div className="template-picker">
                     <span className="template-picker-label">
-                      START FROM A TEMPLATE
+                      SCENARIO TEMPLATES
                     </span>
                     <div className="template-chips">
                       <button
@@ -682,7 +757,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         onClick={() => chooseTemplate("")}
                         disabled={isAnalyzing}
                       >
-                        Free text
+                        <Icon name={TEMPLATE_ICONS.free_text} size={13} />
+                        <span>Free text</span>
                       </button>
                       {SCENARIO_TEMPLATES.map((template) => (
                         <button
@@ -695,7 +771,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           disabled={isAnalyzing}
                           title={template.hint}
                         >
-                          {template.label}
+                          <Icon name={TEMPLATE_ICONS[template.id] || "text"} size={13} />
+                          <span>{template.label}</span>
                         </button>
                       ))}
                     </div>
@@ -712,55 +789,70 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     />
                   )}
 
-                  <label className="field-label" htmlFor="scenario">
-                    Scenario details (edit before running)
-                  </label>
-                  <textarea
-                    id="scenario"
-                    name="scenario"
-                    rows="8"
-                    maxLength="4000"
-                    placeholder="For example: Our main supplier has warned us that a critical component may be delayed by four weeks. We have limited backup stock and a product launch scheduled next month..."
-                    value={scenario}
-                    onChange={(event) => {
-                      setScenario(event.target.value);
-                      setResult(null);
-                      setSelectedRunId(null);
-                      setError("");
-                      setEnhancementNote("");
-                    }}
-                    disabled={isAnalyzing || isEnhancing}
-                    required
-                  />
-                  <div className="enhance-row">
-                    <button
-                      className="enhance-button"
-                      type="button"
-                      onClick={enhanceScenario}
-                      disabled={
-                        isAnalyzing || isEnhancing || scenario.trim().length < 3
-                      }
-                    >
-                      {isEnhancing ? (
-                        <>
-                          <span className="button-spinner" aria-hidden="true" />
-                          Enhancing scenario...
-                        </>
-                      ) : (
-                        "Enhance with AI"
-                      )}
-                    </button>
-                    {enhancementNote ? (
-                      <span className="enhance-note">{enhancementNote}</span>
-                    ) : null}
-                  </div>
-                  <div className="input-meta">
-                    <span>
-                      {selectedTemplate
-                        ? "Built from your template answers — edit freely."
-                        : "Be specific. The agents will flag missing information."}
-                    </span>
-                    <span>{scenario.length}/4000</span>
+                  <div className="ws-editor">
+                    <div className="ws-editor-bar">
+                      <label className="field-label" htmlFor="scenario">
+                        Scenario details
+                      </label>
+                      <span className="ws-editor-format">PLAIN TEXT · EDIT FREELY</span>
+                    </div>
+                    <textarea
+                      id="scenario"
+                      name="scenario"
+                      rows="8"
+                      maxLength="4000"
+                      placeholder="For example: Our main supplier has warned us that a critical component may be delayed by four weeks. We have limited backup stock and a product launch scheduled next month..."
+                      value={scenario}
+                      onChange={(event) => {
+                        setScenario(event.target.value);
+                        setResult(null);
+                        setSelectedRunId(null);
+                        setError("");
+                        setEnhancementNote("");
+                      }}
+                      disabled={isAnalyzing || isEnhancing}
+                      required
+                    />
+                    <div className="enhance-row">
+                      <button
+                        className="enhance-button"
+                        type="button"
+                        onClick={enhanceScenario}
+                        disabled={
+                          isAnalyzing || isEnhancing || scenario.trim().length < 3
+                        }
+                      >
+                        {isEnhancing ? (
+                          <>
+                            <span className="button-spinner" aria-hidden="true" />
+                            Enhancing scenario...
+                          </>
+                        ) : (
+                          <>
+                            <Icon name="sparkle" size={14} />
+                            <span>Enhance with AI</span>
+                          </>
+                        )}
+                      </button>
+                      {enhancementNote ? (
+                        <span className="enhance-note">{enhancementNote}</span>
+                      ) : null}
+                    </div>
+                    <div className="input-meta">
+                      <span className={scenario.trim().length > 0 && scenario.trim().length < 3 ? "ws-validation-hint" : undefined}>
+                        {scenario.trim().length > 0 && scenario.trim().length < 3
+                          ? "Enter at least 3 characters to analyze this scenario."
+                          : selectedTemplate
+                            ? "Built from your template answers — edit freely."
+                            : "Be specific. The agents will flag missing information."}
+                      </span>
+                      <span
+                        className={`char-counter${scenario.length > 3600 ? " is-near-limit" : ""}`}
+                        aria-label={`${scenario.length} of 4000 characters`}
+                      >
+                        {scenario.length} / 4000
+                      </span>
+                    </div>
                   </div>
                   <button
                     className="submit-button"
@@ -776,8 +868,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       </>
                     ) : (
                       <>
-                        Get recommendation
-                        <span aria-hidden="true">&rarr;</span>
+                        <span>Get recommendation</span>
+                        <span className="submit-arrow" aria-hidden="true">&rarr;</span>
                       </>
                     )}
                   </button>
@@ -790,9 +882,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 aria-busy={isAnalyzing}
               >
                 <div className="panel-heading result-heading">
-                  <div>
-                    <span className="step-label">02 / DECISION BRIEF</span>
-                    <h2>Recommendation</h2>
+                  <div className="panel-heading-main">
+                    <div>
+                      <span className="step-label">02 / DECISION INTELLIGENCE</span>
+                      <h2>Decision brief</h2>
+                    </div>
                   </div>
                   {result && (
                     <span className="model-badge">
@@ -801,26 +895,31 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   )}
                 </div>
 
+                <AnimatePresence mode="wait">
                 {isAnalyzing ? (
-                  <div className="progress-state">
-                    <span className="large-spinner" aria-hidden="true" />
-                    <h3>Analyzing your scenario from every angle.</h3>
-                    <p>
-                      The five agents are running in sequence using the local Ollama model.
-                      This can take a few minutes on a local CPU (do not refresh the page).
-                    </p>
+                  <motion.div key="analyzing" {...briefMotion}>
+                  <div className="ws-analyzing-state">
+                    <div className="ws-analyzing-head">
+                      <span className="large-spinner" aria-hidden="true" />
+                      <div>
+                        <span className="ws-mono-label">WORKFLOW IN PROGRESS</span>
+                        <h3>Analyzing your scenario from every angle.</h3>
+                        <p>
+                          Five agents are coordinating in sequence using the
+                          local Ollama model. This can take a few minutes on a
+                          local CPU — please keep this page open.
+                        </p>
+                      </div>
+                    </div>
+                    <AgentPipeline isAnalyzing variant="showcase" />
+                    <BriefSkeleton />
                     <p className="analysis-elapsed">
                       Elapsed: {Math.floor(analyzingSeconds / 60)}m {analyzingSeconds % 60}s
                     </p>
-                    <div className="progress-steps">
-                      <span>Understand</span>
-                      <span>Research</span>
-                      <span>Analyze &amp; compare</span>
-                      <span>Decide</span>
-                      <span>Final report</span>
-                    </div>
                   </div>
+                  </motion.div>
                 ) : error ? (
+                  <motion.div key="error" {...briefMotion}>
                   <div className="error-state" role="alert">
                     <span className="error-mark" aria-hidden="true">
                       !
@@ -833,8 +932,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       )}
                     </div>
                   </div>
+                  </motion.div>
                 ) : result?.status && result.status !== "approved" ? (
-                  <>
+                  <motion.div key="pending" {...briefMotion}>
                     <div className={`pending-state pending-state--${result.status || "pending_review"}`} role="status">
                       <span className="pending-icon" aria-hidden="true">!</span>
                       <h3>Waiting for administrator review</h3>
@@ -853,9 +953,75 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       ) : null}
                     </div>
                     <EvidencePanel evidence={result.evidence} />
-                  </>
+                  </motion.div>
                 ) : result ? (
+                  <motion.div key="result" {...briefMotion}>
                   <div className="analysis-result">
+                    {result.review_action !== "manual" && result.agent_statuses?.length > 0 ? (
+                      <AgentPipeline statuses={result.agent_statuses} variant="compact" />
+                    ) : null}
+
+                    <div className="ws-report-head">
+                      <span className="ws-mono-label">EXECUTIVE DECISION REPORT</span>
+                      <h3>Executive recommendation</h3>
+                    </div>
+
+                    <div className="ws-brief-overview">
+                      <div className="ws-brief-metrics">
+                        {result.confidence && result.review_action !== "manual" ? (
+                          <div
+                            className="ws-metric"
+                            title={
+                              result.confidence_assessment?.basis?.length
+                                ? result.confidence_assessment.basis.join(" ")
+                                : undefined
+                            }
+                          >
+                            <span className="ws-metric-label">Confidence</span>
+                            <strong className={`ws-metric-value is-${String(result.confidence).toLowerCase()}`}>
+                              {String(result.confidence).replaceAll("_", " ")}
+                            </strong>
+                          </div>
+                        ) : null}
+                        {riskSummary?.level && result.review_action !== "manual" ? (
+                          <div className="ws-metric" title={riskSummary.basis}>
+                            <span className="ws-metric-label">Risk level</span>
+                            <strong className={`ws-metric-value is-${riskSummary.level}`}>
+                              {riskSummary.level}
+                            </strong>
+                          </div>
+                        ) : null}
+                        {evidenceCount > 0 ? (
+                          <div className="ws-metric" title="Items recorded in supporting evidence">
+                            <span className="ws-metric-label">Supporting evidence</span>
+                            <strong className="ws-metric-value">{evidenceCount} items</strong>
+                          </div>
+                        ) : null}
+                        <div className="ws-metric">
+                          <span className="ws-metric-label">Human review</span>
+                          <strong className={`ws-metric-value ${result.requires_approval || result.approval_reason ? "is-moderate" : "is-low-risk"}`}>
+                            {result.review_action === "manual"
+                              ? "Approved"
+                              : result.requires_approval || result.approval_reason
+                                ? "Required"
+                                : "Not required"}
+                          </strong>
+                        </div>
+                      </div>
+                      {decisionSummary ? (
+                        <div className="ws-decision-summary">
+                          <span className="ws-mono-label">DECISION CONTEXT</span>
+                          <p>{decisionSummary}</p>
+                        </div>
+                      ) : null}
+                      {riskSummary?.assessment && result.review_action !== "manual" ? (
+                        <p className="ws-risk-assessment">
+                          <span className="ws-metric-label">Risk assessment</span>{" "}
+                          {cleanInlineText(riskSummary.assessment)}
+                        </p>
+                      ) : null}
+                    </div>
+
                     <article className="recommendation-card">
                       <div className="recommendation-head-row">
                         <span className="result-label">{result.review_action === "manual" ? "MANUAL RECOMMENDATION" : "FINAL RECOMMENDATION"}</span>
@@ -906,6 +1072,46 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         </p>
                       ) : null}
                     </article>
+
+                    {executiveSections.length > 0 ? (
+                      <div className="ws-executive-grid">
+                        {executiveSections.map((section) => (
+                          <section className="ws-executive-section" key={section.key}>
+                            <div className="ws-executive-head">
+                              <Icon name={section.icon} size={15} />
+                              <span className="ws-mono-label">{section.label}</span>
+                            </div>
+                            <ul>
+                              {section.items.map((item, index) => (
+                                <li key={index}>{item}</li>
+                              ))}
+                            </ul>
+                          </section>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="ws-governance">
+                      <div className="ws-governance-head">
+                        <Icon name="lock" size={15} />
+                        <span className="ws-mono-label">HUMAN GOVERNANCE</span>
+                      </div>
+                      <div className="ws-governance-body">
+                        <strong>
+                          {result.review_action === "manual"
+                            ? "Human-approved recommendation"
+                            : executive.humanReview
+                              ? "Human review required"
+                              : "Human review not required"}
+                        </strong>
+                        <p>
+                          {executive.reviewReason ||
+                            (result.review_action === "manual"
+                              ? "Published by an administrator after review."
+                              : "Decision support only — verify critical assumptions and context before acting.")}
+                        </p>
+                      </div>
+                    </div>
 
                     {result.review_action !== "manual" && <EvidencePanel evidence={result.evidence} />}
 
@@ -1068,21 +1274,20 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       </>
                     )}
                   </div>
+                  </motion.div>
                 ) : (
-                  <div className="empty-state">
-                    <div className="orbit" aria-hidden="true">
-                      <span className="orbit-core">5</span>
-                      <span className="orbit-node orbit-node--one" />
-                      <span className="orbit-node orbit-node--two" />
-                      <span className="orbit-node orbit-node--three" />
-                      <span className="orbit-node orbit-node--four" />
-                      <span className="orbit-node orbit-node--five" />
+                  <motion.div key="empty" {...briefMotion}>
+                  <div className="empty-state ws-empty-state">
+                    <div className="ws-empty-intro">
+                      <span className="ws-mono-label">READY WHEN YOU ARE</span>
+                      <h3>Your decision brief starts here.</h3>
+                      <p>
+                        Submit a scenario to initiate the coordinated workflow.
+                        Planning, Research, Analysis, Decision, and Response
+                        build on one another to produce a structured brief.
+                      </p>
                     </div>
-                    <h3>Your decision brief starts here.</h3>
-                    <p>
-                      Submit a scenario to see five agents pass their findings
-                      through a coordinated workflow.
-                    </p>
+                    <AgentPipeline variant="showcase" />
                     <div className="empty-meta">
                       <span className="empty-meta-dot" />
                       {backendStatus === "online"
@@ -1092,7 +1297,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           : "Start the backend to analyze scenarios."}
                     </div>
                   </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </section>
             </div>
           </>
@@ -1108,13 +1315,21 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         )}
 
         {activePage === "history" && (
-          <section className="history-section history-page" aria-labelledby="history-heading">
-            <div className="history-header">
+          <motion.section key="history-page" {...briefMotion} className="history-section history-page" aria-labelledby="history-heading">
+            <div className="intro intro-with-actions history-hero">
               <div>
-                <span className="step-label">MEMORY &amp; HISTORY</span>
-                <h2 id="history-heading">Previous analyses</h2>
+                <div className="eyebrow">
+                  <span className="eyebrow-line" />
+                  MEMORY &amp; HISTORY
+                </div>
+                <h1 id="history-heading">
+                  Decision
+                  <br />
+                  <span>archive.</span>
+                </h1>
                 <p className="history-page-lead">
-                  Reopen a saved run to review its recommendation and every agent output.
+                  Reopen any saved analysis to inspect its executive recommendation,
+                  supporting evidence, and all five agent outputs.
                 </p>
               </div>
               <form
@@ -1124,24 +1339,27 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   loadHistory(historyQuery);
                 }}
               >
-                <input
-                  type="search"
-                  value={historyQuery}
-                  onChange={(event) => setHistoryQuery(event.target.value)}
-                  placeholder="Search scenarios or recommendations"
-                  aria-label="Search previous analyses"
-                />
-                <button type="submit" disabled={historyStatus === "loading"}>
-                  Search
-                </button>
-                <button
-                  type="button"
-                  className="history-refresh"
-                  onClick={() => loadHistory(historyQuery)}
-                  disabled={historyStatus === "loading"}
-                >
-                  Refresh
-                </button>
+                <span className="history-search-label">SEARCH ARCHIVE</span>
+                <div className="history-search-row">
+                  <input
+                    type="search"
+                    value={historyQuery}
+                    onChange={(event) => setHistoryQuery(event.target.value)}
+                    placeholder="Search scenarios or recommendations"
+                    aria-label="Search previous analyses"
+                  />
+                  <button type="submit" disabled={historyStatus === "loading"}>
+                    Search
+                  </button>
+                  <button
+                    type="button"
+                    className="history-refresh"
+                    onClick={() => loadHistory(historyQuery)}
+                    disabled={historyStatus === "loading"}
+                  >
+                    Refresh
+                  </button>
+                </div>
               </form>
             </div>
 
@@ -1156,7 +1374,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 label: `R${index + 1}`,
                 value: Number(run.duration_ms || 0) / 1000,
                 displayValue: run.duration_ms ? `${(run.duration_ms / 1000).toFixed(0)}s` : "—",
-                color: "#4f9376",
+                color: index === recent.length - 1 ? "#A6DCC0" : "#5D9E81",
               }));
               return (
                 <div className="history-insights">
@@ -1241,17 +1459,19 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 ))}
               </div>
             )}
-          </section>
+          </motion.section>
         )}
 
         {activePage === "quality" && (
-          <QualityDashboard
-            data={quality}
-            status={qualityStatus}
-            error={qualityError}
-            onRefresh={() => loadQuality()}
-            onOpenHistory={() => setActivePage("history")}
-          />
+          <motion.div key="quality-page" {...briefMotion}>
+            <QualityDashboard
+              data={quality}
+              status={qualityStatus}
+              error={qualityError}
+              onRefresh={() => loadQuality()}
+              onOpenHistory={() => setActivePage("history")}
+            />
+          </motion.div>
         )}
 
         <footer className="footer">
@@ -1265,6 +1485,21 @@ function UserWorkspace({ token, currentUser, onLogout }) {
 
 function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
   const [selected, setSelected] = useState("planning");
+  const reduceMotion = useReducedMotion();
+  const pageMotion = reduceMotion
+    ? { initial: false, animate: { opacity: 1 }, transition: { duration: 0 } }
+    : {
+        initial: { opacity: 0, y: 10 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+      };
+  const agentIcons = {
+    planning: "compass",
+    research: "search",
+    analysis: "bars",
+    decision: "scale",
+    response: "send",
+  };
   const fallbackAgents = [
     { id: "planning", name: "Planning Agent", focus: "Clarifies the objective, constraints, and work plan" },
     { id: "research", name: "Research Agent", focus: "Organizes evidence, unknowns, and information to verify" },
@@ -1278,6 +1513,14 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
   const latestAgentOutput =
     result?.agents?.find((agent) => agent.id === active.id) || null;
   const isManualRecommendation = result?.review_action === "manual";
+  const maxWords = Math.max(
+    ...(result?.agents || []).map((agent) => wordCount(agent.analysis)),
+    1,
+  );
+  const totalWords = (result?.agents || []).reduce(
+    (sum, agent) => sum + wordCount(agent.analysis),
+    0,
+  );
   const chartItems = (result?.agents || []).map((agent, index) => {
     const meta = AGENT_DETAILS[agent.id] || {};
     return {
@@ -1286,17 +1529,17 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
       displayValue: `${wordCount(agent.analysis)}w`,
       color:
         agent.id === active.id
-          ? "#2f7a5d"
+          ? "#A6DCC0"
           : agent.id === "decision"
-            ? "#c79a52"
-            : "#7eac95",
+            ? "#D7B16D"
+            : "#5D9E81",
       muted: agent.id !== active.id,
     };
   });
 
   return (
-    <div className="agents-page">
-      <section className="intro intro-with-actions">
+    <motion.div className="agents-page" {...pageMotion}>
+      <section className="intro intro-with-actions agents-hero">
         <div>
           <div className="eyebrow">
             <span className="eyebrow-line" />
@@ -1319,7 +1562,7 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             {isManualRecommendation
               ? "This run was published as a manual recommendation by an administrator. AI agent outputs are not shown."
               : result?.run_id
-                ? "Select an agent to see its latest output and compare contribution by word count."
+                ? `${totalWords} total words across 5 agents. Select any role to inspect its output and contribution.`
                 : "Run a scenario in Workspace to see per-agent outputs and charts here."}
           </p>
           {result?.run_id ? (
@@ -1335,20 +1578,30 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
           {list.map((agent, index) => {
             const meta = AGENT_DETAILS[agent.id] || {};
             const output = result?.agents?.find((item) => item.id === agent.id);
+            const words = output ? wordCount(output.analysis) : 0;
+            const sharePct = output ? Math.max((words / maxWords) * 100, 6) : 0;
             return (
               <button
                 key={agent.id}
                 type="button"
-                className={`agent-list-item${active.id === agent.id ? " is-active" : ""}`}
+                className={`agent-list-item${active.id === agent.id ? " is-active" : ""}${agent.id === "decision" ? " is-decision" : ""}`}
                 onClick={() => setSelected(agent.id)}
                 aria-pressed={active.id === agent.id}
               >
-                <span className="agent-list-step">{meta.step || `0${index + 1}`}</span>
+                <span className="agent-list-step">
+                  <Icon name={agentIcons[agent.id] || "network"} size={15} />
+                  <small>{meta.step || `0${index + 1}`}</small>
+                </span>
                 <span className="agent-list-body">
                   <span className="agent-list-name">{agent.name}</span>
                   <span className="agent-list-focus">{agent.focus}</span>
                   {output ? (
-                    <span className="agent-list-meta">{wordCount(output.analysis)} words in latest run</span>
+                    <span className="agent-list-meter">
+                      <span className="agent-list-meta">{words} words in latest run</span>
+                      <span className="agent-list-bar" aria-hidden="true">
+                        <span style={{ width: `${sharePct}%` }} />
+                      </span>
+                    </span>
                   ) : null}
                 </span>
               </button>
@@ -1399,17 +1652,26 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             <div className="agent-flow-track" aria-label="Workflow position">
               {list.map((agent, index) => {
                 const meta = AGENT_DETAILS[agent.id] || {};
+                const activeIdx = list.findIndex((a) => a.id === active.id);
                 const state =
                   agent.id === active.id
                     ? "current"
-                    : index < list.findIndex((a) => a.id === active.id)
+                    : index < activeIdx
                       ? "done"
                       : "next";
                 return (
-                  <div key={agent.id} className={`agent-flow-node is-${state}`}>
-                    <span className="agent-flow-dot" aria-hidden="true" />
+                  <button
+                    key={agent.id}
+                    type="button"
+                    className={`agent-flow-node is-${state}`}
+                    onClick={() => setSelected(agent.id)}
+                    aria-current={state === "current" ? "step" : undefined}
+                  >
+                    <span className="agent-flow-dot" aria-hidden="true">
+                      {meta.step || `0${index + 1}`}
+                    </span>
                     <span className="agent-flow-label">{meta.label || agent.name}</span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1456,7 +1718,7 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
           </div>
         </article>
       </div>
-    </div>
+    </motion.div>
   );
 }
 

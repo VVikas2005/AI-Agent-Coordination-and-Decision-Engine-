@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import EvidencePanel from "./EvidencePanel";
 import QualityDashboard from "./QualityDashboard";
+import { Icon } from "./WorkspaceVisuals";
 import { apiRequest } from "./api";
 
 function cleanText(text) {
@@ -174,7 +175,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
   }
 
   return (
-    <div className="app">
+    <div className="app ws-shell">
       <header className="topbar topbar-nav">
         <a className="brand" href="#" aria-label="Decision Engine home">
           <span className="brand-mark" aria-hidden="true">D</span>
@@ -190,7 +191,8 @@ function AdminDashboard({ token, currentUser, onLogout }) {
             onClick={() => setActiveTab("queue")}
             aria-current={activeTab === "queue" ? "page" : undefined}
           >
-            Pending queue
+            <Icon name="lock" size={15} className="app-nav-icon" />
+            <span>Pending queue</span>
             {reviews.length > 0 ? (
               <span className="app-nav-count">{reviews.length}</span>
             ) : null}
@@ -201,7 +203,8 @@ function AdminDashboard({ token, currentUser, onLogout }) {
             onClick={() => setActiveTab("history")}
             aria-current={activeTab === "history" ? "page" : undefined}
           >
-            Review history
+            <Icon name="history" size={15} className="app-nav-icon" />
+            <span>Review history</span>
           </button>
           <button
             type="button"
@@ -209,7 +212,8 @@ function AdminDashboard({ token, currentUser, onLogout }) {
             onClick={() => setActiveTab("quality")}
             aria-current={activeTab === "quality" ? "page" : undefined}
           >
-            Governance &amp; quality
+            <Icon name="shield" size={15} className="app-nav-icon" />
+            <span>Governance &amp; quality</span>
           </button>
         </nav>
         <div className="topbar-actions">
@@ -227,8 +231,15 @@ function AdminDashboard({ token, currentUser, onLogout }) {
           <>
             <div className="admin-heading">
               <div>
-                <span className="step-label">ADMIN / GOVERNANCE GATE</span>
-                <h1>Decision approvals</h1>
+                <div className="eyebrow">
+                  <span className="eyebrow-line" />
+                  ADMIN / GOVERNANCE GATE
+                </div>
+                <h1>
+                  Decision
+                  <br />
+                  <span>approvals.</span>
+                </h1>
                 <p>
                   Approve AI drafts, edit before publishing, or publish a manual recommendation. Every action is logged.
                 </p>
@@ -392,8 +403,15 @@ function AdminDashboard({ token, currentUser, onLogout }) {
           <>
             <div className="admin-heading">
               <div>
-                <span className="step-label">AUDIT LOG &amp; DECISIONS</span>
-                <h1>Review history</h1>
+                <div className="eyebrow">
+                  <span className="eyebrow-line" />
+                  AUDIT LOG &amp; DECISIONS
+                </div>
+                <h1>
+                  Review
+                  <br />
+                  <span>history.</span>
+                </h1>
                 <p>
                   Inspect past approvals, manual overrides, and the full audit trail.
                 </p>
@@ -405,24 +423,27 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                   void loadHistory(historyFilter, historyQuery);
                 }}
               >
-                <input
-                  type="search"
-                  value={historyQuery}
-                  onChange={(event) => setHistoryQuery(event.target.value)}
-                  placeholder="Search user, run ID, scenario, or note"
-                  aria-label="Search review history"
-                />
-                <button type="submit" disabled={historyLoading}>
-                  Search
-                </button>
-                <button
-                  type="button"
-                  className="history-refresh"
-                  onClick={() => void loadHistory(historyFilter, historyQuery)}
-                  disabled={historyLoading}
-                >
-                  Refresh
-                </button>
+                <span className="history-search-label">SEARCH REVIEWS</span>
+                <div className="history-search-row">
+                  <input
+                    type="search"
+                    value={historyQuery}
+                    onChange={(event) => setHistoryQuery(event.target.value)}
+                    placeholder="Search user, run ID, scenario, or note"
+                    aria-label="Search review history"
+                  />
+                  <button type="submit" disabled={historyLoading}>
+                    Search
+                  </button>
+                  <button
+                    type="button"
+                    className="history-refresh"
+                    onClick={() => void loadHistory(historyFilter, historyQuery)}
+                    disabled={historyLoading}
+                  >
+                    Refresh
+                  </button>
+                </div>
               </form>
             </div>
 
@@ -540,6 +561,11 @@ function AdminDashboard({ token, currentUser, onLogout }) {
             isAdmin
           />
         )}
+
+        <footer className="footer">
+          <span>AI Agent Coordination &amp; Decision Engine</span>
+          <span>Governance gate · Every action is audited.</span>
+        </footer>
       </main>
     </div>
   );

@@ -18,12 +18,14 @@ function RateDial({ label, value, detail, tone = "green" }) {
     <article className={`quality-dial quality-dial--${tone}`}>
       <div className="quality-dial-visual">
         <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r={radius - 8} className="quality-dial-inner" />
           <circle cx="50" cy="50" r={radius} className="quality-dial-track" />
           <circle
             cx="50"
             cy="50"
             r={radius}
             className="quality-dial-value"
+            strokeLinecap="round"
             strokeDasharray={`${dash} ${circumference}`}
           />
         </svg>

@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "./api";
+import AuthHero from "./AuthHero";
 import "./AuthPage.css";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
-
-const AGENTS = [
-  { id: "planning", step: "01", name: "Planning", cue: "Scope & constraints" },
-  { id: "research", step: "02", name: "Research", cue: "Evidence & unknowns" },
-  { id: "analysis", step: "03", name: "Analysis", cue: "Options & trade-offs" },
-  { id: "decision", step: "04", name: "Decision", cue: "Recommendation" },
-  { id: "response", step: "05", name: "Response", cue: "Decision brief" },
-];
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._ -]{2,31}$/;
 const PASSWORD_MIN_LENGTH = 8;
@@ -102,25 +95,6 @@ function GoogleGlyph() {
         opacity=".85"
       />
     </svg>
-  );
-}
-
-function BrandMark() {
-  return (
-    <a
-      className="au-logo"
-      href="#"
-      aria-label="Decision Engine"
-      onClick={(event) => event.preventDefault()}
-    >
-      <span className="au-logo-mark" aria-hidden="true">
-        D
-      </span>
-      <span className="au-logo-text">
-        <strong>Decision Engine</strong>
-        <span>AI coordination platform</span>
-      </span>
-    </a>
   );
 }
 
@@ -397,55 +371,7 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
 
   return (
     <div className="auth-shell">
-      <aside className="au-brand">
-        <div className="au-brand-head">
-          {onBack && (
-            <button type="button" className="au-back" onClick={onBack}>
-              <span aria-hidden="true">←</span> Back to overview
-            </button>
-          )}
-          <BrandMark />
-        </div>
-
-        <div className="au-brand-body">
-          <span className="au-eyebrow">Multi-agent decision intelligence</span>
-          <h2 className="au-brand-title">
-            Think smarter.
-            <br />
-            <em>Decide better.</em>
-          </h2>
-          <p className="au-brand-lead">
-            Five specialist agents plan, research, analyse and draft a
-            recommendation — then a human approves it before anything is
-            published.
-          </p>
-
-          <div className="au-visual" aria-hidden="true">
-            <img
-              className="au-visual-art"
-              src="/images/auth-constellation.svg"
-              alt=""
-              width="900"
-              height="900"
-            />
-            <div className="au-agents">
-              {AGENTS.map((agent) => (
-                <span className="au-agent" key={agent.id}>
-                  <span className="au-agent-step">{agent.step}</span>
-                  <span>
-                    <strong>{agent.name}</strong>
-                    <small>{agent.cue}</small>
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <p className="au-brand-foot">
-          Local-first · Ollama · MongoDB memory
-        </p>
-      </aside>
+      <AuthHero onBack={onBack} />
 
       <main className="au-panel">
         <section className="au-card" key={view}>

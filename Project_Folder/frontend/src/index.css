@@ -106,3 +106,89 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+/* Reset and light color-scheme scoped to post-login surfaces so the landing
+   page keeps its exact original inheritance. */
+.app,
+.auth-loading,
+.auth-shell {
+  color-scheme: light;
+  text-align: left;
+}
+
+.app,
+.auth-loading {
+  --text: #5f6f68;
+  --text-h: #182c26;
+}
+
+.auth-shell {
+  color-scheme: dark;
+  --text: #e9f2ed;
+  --text-h: #e9f2ed;
+}
+
+.app *,
+.app *::before,
+.app *::after,
+.auth-loading *,
+.auth-loading *::before,
+.auth-loading *::after,
+.auth-shell *,
+.auth-shell *::before,
+.auth-shell *::after {
+  box-sizing: border-box;
+}
+
+.app h1,
+.app h2,
+.app h3,
+.app h4,
+.app h5,
+.app h6,
+.auth-loading h1,
+.auth-loading h2,
+.auth-loading h3,
+.auth-loading h4,
+.auth-loading h5,
+.auth-loading h6,
+.auth-shell h1,
+.auth-shell h2,
+.auth-shell h3,
+.auth-shell h4,
+.auth-shell h5,
+.auth-shell h6 {
+  font-family: var(--heading);
+  color: var(--text-h);
+  margin: 0;
+}
+
+.app p,
+.auth-loading p,
+.auth-shell p {
+  margin: 0;
+}
+
+.app img,
+.app svg,
+.auth-loading img,
+.auth-loading svg,
+.auth-shell img,
+.auth-shell svg {
+  display: block;
+}
+
+.app button,
+.app input,
+.app textarea,
+.app select,
+.auth-loading button,
+.auth-loading input,
+.auth-loading textarea,
+.auth-loading select,
+.auth-shell button,
+.auth-shell input,
+.auth-shell textarea,
+.auth-shell select {
+  font: inherit;
+}

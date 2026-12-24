@@ -9,7 +9,13 @@ from backend.api.schemas.scenarios import ScenarioAnalysisRequest
 from backend.llm.ollama_client import OllamaClient, OllamaOutputLimitError
 from backend.workflow.context import build_scenario_understanding
 from backend.workflow.json_utils import extract_json_object
-from backend.workflow.scenario_analysis import analyze_scenario
+from backend.workflow.scenario_analysis import (
+    _missing_information_requires_review,
+    _normalize_decision,
+    _normalize_report,
+    _review_assessment,
+    analyze_scenario,
+)
 from backend.workflow.validation import (
     validate_analysis,
     validate_decision,
@@ -177,6 +183,124 @@ def test_validation_checks_cost_amount_alternatives_and_risk_assessment() -> Non
     assert report_issues == []
 
 
+def test_conditional_report_accepts_verified_wording() -> None:
+    issues = validate_report(
+        {
+            "final_recommendation": (
+                "Ensure the order status is verified through customer service."
+            )
+        },
+        {"decision_outcome": "conditional"},
+    )
+
+    assert not [
+        issue for issue in issues
+        if issue["field"] == "final_recommendation" and issue["severity"] == "error"
+    ]
+
+
+def test_information_requests_do_not_require_decision_alternatives() -> None:
+    issues = validate_analysis(
+        {"options": [], "decision_matrix": {}},
+        {},
+        "I ordered a mobile phone. Please check my order status.",
+    )
+
+    assert not [
+        issue for issue in issues
+        if issue["field"] == "options" and issue["severity"] == "error"
+    ]
+
+
+def test_qualified_conditional_decision_does_not_require_review_for_optional_missing_info() -> None:
+    raw_decision = {
+        "decision_outcome": "conditional",
+        "selected_option": "Verify in the authenticated order page",
+        "decision": "Verify the order status in the authenticated order page.",
+        "next_steps": ["Open the authenticated order page and confirm the status."],
+        "human_review_reason": "The live order status is not available in this workflow.",
+        "human_review_required": True,
+    }
+    decision = _normalize_decision(raw_decision)
+    review_required, reason = _review_assessment(decision)
+
+    assert decision["human_review_required"] is True
+    assert review_required is False
+    assert reason is None
+    assert _missing_information_requires_review(
+        {"missing_information": [{"item": "Current delivery status", "priority": "medium"}]},
+        decision,
+        qualified=True,
+        has_missing=True,
+        informational_request=True,
+    ) == (False, None)
+
+
+def test_critical_missing_information_still_requires_review_for_qualified_advice() -> None:
+    requires_review, reason = _missing_information_requires_review(
+        {"missing_information": [{"item": "Identity verification", "priority": "critical"}]},
+        {
+            "decision_outcome": "conditional",
+            "decision": "Verify identity before sharing order information.",
+            "next_steps": ["Confirm the account owner."],
+        },
+        qualified=True,
+        has_missing=True,
+        informational_request=True,
+    )
+
+    assert requires_review is True
+    assert reason and reason.startswith("Critical information")
+
+
+def test_qualified_advice_default_does_not_request_review() -> None:
+    decision = _normalize_decision({
+        "decision_outcome": "conditional",
+        "decision": "Verify the status using the authenticated order page.",
+        "next_steps": ["Check the account's order page."],
+    })
+
+    assert decision["human_review_required"] is False
+
+
+def test_order_status_request_ignores_only_optional_delivery_details() -> None:
+    requires_review, reason = _missing_information_requires_review(
+        {
+            "missing_information": [
+                {"item": "Delivery status", "priority": "high"},
+                {"item": "Update method", "priority": "high"},
+            ]
+        },
+        {
+            "decision_outcome": "conditional",
+            "decision": "Contact customer service to verify the order status.",
+            "next_steps": [],
+        },
+        qualified=False,
+        has_missing=True,
+        informational_request=True,
+    )
+
+    assert requires_review is False
+    assert reason is None
+
+
+def test_conditional_report_adds_qualification_language() -> None:
+    report = _normalize_report(
+        {"final_recommendation": "Update the order status and inform the customer."},
+        {
+            "decision_outcome": "conditional",
+            "selected_option": "Contact customer service",
+            "decision": "Contact customer service.",
+            "human_review_required": True,
+            "human_review_reason": "The live status is unavailable.",
+        },
+        {"objective": "Check an order status."},
+    )
+
+    assert report["final_recommendation"].startswith("Before acting, verify")
+
+
 def test_agent_error_triggers_review_and_falls_back_cleanly() -> None:
     class FailingResponseClient(FakeChatClient):
         async def chat(self, *, system_prompt: str, user_prompt: str, num_predict: int) -> str:
@@ -188,3 +312,27 @@ def test_agent_error_triggers_review_and_falls_back_cleanly() -> None:
     assert result.requires_approval is True
     assert result.agents[-1].status == "error"
     assert "Confirm supplier ETA" in result.recommendation
+
+
+def test_invalid_llm_json_is_reported_as_agent_error(caplog) -> None:
+    class InvalidPlanningClient(FakeChatClient):
+        async def chat(self, *, system_prompt: str, user_prompt: str, num_predict: int) -> str:
+            if "Planning Agent" in system_prompt:
+                return "not valid JSON"
+            return await super().chat(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                num_predict=num_predict,
+            )
+
+    result = asyncio.run(
+        analyze_scenario(
+            "A supplier may miss next month's deliveries.",
+            InvalidPlanningClient(),
+        )
+    )
+
+    assert result.agents[0].status == "error"
+    assert "invalid JSON" in result.agents[0].error
+    assert result.agent_statuses[0].status == "error"
+    assert "Scenario agent execution failed: agent=planning" in caplog.text

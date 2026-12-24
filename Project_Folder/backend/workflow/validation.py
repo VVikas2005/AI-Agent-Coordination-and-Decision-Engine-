@@ -49,12 +49,32 @@ def validate_research(research: dict[str, Any]) -> list[dict[str, str]]:
     return issues
 
 
-def validate_analysis(analysis: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, str]]:
+def _requires_alternatives(scenario: str | None) -> bool:
+    if not scenario:
+        return True
+    text = scenario.casefold()
+    if re.search(r"\b(?:choose|decide|compare|which|should|recommend|evaluate|best|trade[- ]?off)\b", text):
+        return True
+    if re.search(r"\b(?:check|status|track|lookup|look up|find out|where is|tell me|what is|what's)\b", text):
+        return False
+    return True
+
+
+def is_informational_request(scenario: str) -> bool:
+    return not _requires_alternatives(scenario)
+
+
+def validate_analysis(
+    analysis: dict[str, Any],
+    plan: dict[str, Any],
+    scenario: str | None = None,
+) -> list[dict[str, str]]:
     issues = []
     options = analysis.get("options") or analysis.get("alternatives") or []
-    if not isinstance(options, list) or len(options) < 2:
+    if not isinstance(options, list):
+        options = []
+    if len(options) < 2 and _requires_alternatives(scenario):
         issues.append({"agent": "analysis", "field": "options", "issue": "At least two distinct alternatives are required.", "severity": "error"})
-        options = options if isinstance(options, list) else []
     dups = detect_duplicate_options(options)
     if dups:
         issues.append({"agent": "analysis", "field": "options", "issue": f"Duplicate alternatives detected: {', '.join(dups[:3])}.", "severity": "error"})
@@ -145,7 +165,7 @@ def validate_report(report: dict[str, Any], decision: dict[str, Any]) -> list[di
     # Any non-final outcome must carry conditional/verification language.
     outcome = as_text(decision.get("decision_outcome")).lower()
     provisional = ("insufficient", "conditional", "escalation", "reject", "deferred")
-    conditional_language = ["verify", "confirm", "collect", "insufficient", "pending", "before", "if ", "conditional", "review", "reassess", "trigger"]
+    conditional_language = ["verif", "confirm", "collect", "insufficient", "pending", "before", "if ", "conditional", "review", "reassess", "trigger"]
     if any(k in outcome for k in provisional) and rec and not _contains_any(rec.lower(), conditional_language):
         issues.append({"agent": "response", "field": "final_recommendation", "issue": "Report gives an unconditional recommendation while the decision outcome is provisional.", "severity": "error"})
     # Report recommendation must name the Decision Agent's selected option.

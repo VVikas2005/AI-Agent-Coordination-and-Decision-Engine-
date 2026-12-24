@@ -214,3 +214,74 @@ def test_publish_review_surfaces_run_history_failure(monkeypatch) -> None:
         )
 
     assert error.value.status_code == 503
+
+
+def test_approved_review_updates_its_run_and_workspace_reads_approval(monkeypatch) -> None:
+    review_id = ObjectId("507f1f77bcf86cd799439011")
+    review = {
+        "_id": review_id,
+        "user_id": "user-1",
+        "username": "user",
+        "status": "pending_review",
+        "scenario": "A supplier is late.",
+        "model": "test-model",
+        "draft_recommendation": "Confirm the supplier ETA.",
+        "final_recommendation": None,
+        "agents": [{
+            "id": "planning",
+            "name": "Planning Agent",
+            "focus": "Scenario framing",
+            "analysis": "Draft",
+        }],
+        "run_id": "RUN-APPROVED",
+    }
+
+    class ReviewCollection:
+        def find_one(self, query):
+            assert query["_id"] == review_id
+            return dict(review)
+
+        def find_one_and_update(self, query, update, return_document):
+            assert query == {"_id": review_id, "status": "pending_review"}
+            review.update(update["$set"])
+            review["audit_log"] = update["$push"]["audit_log"]
+            return dict(review)
+
+    run_updates = []
+    review_collection = ReviewCollection()
+    database = {
+        "scenario_reviews": review_collection,
+        "scenario_runs": SimpleNamespace(
+            update_one=lambda query, update: (
+                run_updates.append((query, update)),
+                SimpleNamespace(matched_count=1),
+            )[1]
+        ),
+    }
+    published_runs = []
+    monkeypatch.setattr(
+        admin_routes.scenario_runs,
+        "publish_run_review",
+        lambda run_id, **kwargs: (published_runs.append(run_id), True)[1],
+    )
+
+    action_result = admin_routes.publish_review(
+        str(review_id),
+        ReviewActionRequest(action="approve_ai"),
+        database=database,
+        admin={"id": "admin-1", "username": "Admin"},
+    )
+    workspace_result = scenario_routes.get_scenario_result(
+        str(review_id),
+        database=database,
+        user={"id": "user-1", "username": "user"},
+    )
+
+    assert action_result.status == "approved"
+    assert published_runs == ["RUN-APPROVED"]
+    assert run_updates[0][0] == {"run_id": "RUN-APPROVED"}
+    assert workspace_result.status == "approved"
+    assert workspace_result.run_id == "RUN-APPROVED"
+    assert workspace_result.recommendation == "Confirm the supplier ETA."
+    assert workspace_result.review_action == "approve_ai"
+    assert workspace_result.agents

@@ -1,5 +1,6 @@
 ﻿import asyncio
 import json
+import logging
 import re
 from typing import Any, Protocol
 
@@ -26,12 +27,15 @@ from backend.workflow.context import (
 from backend.workflow.json_utils import as_bool, as_list, as_number, as_text, extract_json_object
 from backend.workflow.scoring import build_decision_matrix, normalize_weights
 from backend.workflow.validation import (
+    is_informational_request,
     validate_analysis,
     validate_decision,
     validate_plan,
     validate_report,
     validate_research,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ChatClient(Protocol):
@@ -346,7 +350,20 @@ def _normalize_outcome(raw: dict[str, Any]) -> tuple[str, str]:
 def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
     outcome, decision_status = _normalize_outcome(raw)
     hr = raw.get("human_review_required")
-    human_review = as_bool(hr, default=(outcome != "final"))
+    has_qualified_action = (
+        outcome == "conditional"
+        and bool(as_text(raw.get("decision") or raw.get("recommendation") or raw.get("selected_option")))
+        and bool(
+            as_list(raw.get("next_steps") or raw.get("next_step"))
+            or as_list(raw.get("decision_triggers") or raw.get("trigger"))
+        )
+    )
+    human_review = as_bool(
+        hr,
+        default=(outcome == "insufficient_information" or (
+            outcome == "conditional" and not has_qualified_action
+        )),
+    )
     reason = as_text(raw.get("human_review_reason"))
     if human_review and (not reason or reason.lower() == "none"):
         reason = "Critical information is missing or the decision carries material risk; human confirmation is required before acting."
@@ -412,6 +429,15 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
         recommendation = decision_text or raw_recommendation
     if not recommendation:
         recommendation = selected or "Insufficient information to make a safe final recommendation."
+    outcome = as_text(decision.get("decision_outcome")).lower().replace(" ", "_")
+    if outcome in {"conditional", "insufficient_information", "insufficient"}:
+        conditional_words = (
+            "verify", "verified", "confirm", "confirmed", "collect",
+            "insufficient", "pending", "before", "conditional", "review",
+            "reassess", "trigger",
+        )
+        if not any(word in recommendation.lower() for word in conditional_words):
+            recommendation = f"Before acting, verify the necessary facts: {recommendation}"
     hr = decision.get("human_review_required")
     hr_text = as_text(raw.get("human_review"))
     if hr_text.casefold() in {"", "none", "n/a", "na", "null"}:
@@ -675,9 +701,16 @@ async def _call_json(role: AgentRole, scenario: str, context: dict[str, Any], me
             raw2 = await client.chat(system_prompt=role.system_prompt, user_prompt=repair_prompt, num_predict=num_predict)
         except OllamaOutputLimitError:
             raw2 = await client.chat(system_prompt=role.system_prompt, user_prompt=repair_prompt + "\nVery compact JSON only.", num_predict=num_predict * 2)
-        parsed = extract_json_object(raw2) or {"_raw_text": _clean_markdown(raw2)}
-    if "_raw_text" not in parsed:
-        parsed["_raw_text"] = _clean_markdown(raw)
+        parsed = extract_json_object(raw2)
+        if parsed is None:
+            logger.error(
+                "Agent returned invalid JSON after repair: agent=%s scenario_id=%s",
+                role.id,
+                (context.get("understanding") or {}).get("scenario_id", ""),
+            )
+            raise ValueError(f"{role.name} returned invalid JSON after a repair attempt.")
+        raw = raw2
+    parsed["_raw_text"] = _clean_markdown(raw)
     return parsed
 
 
@@ -715,7 +748,7 @@ def _validate_role(role_id: str, structured: dict[str, Any], scenario: str, cont
     if role_id == "research":
         return validate_research(structured)
     if role_id == "analysis":
-        return validate_analysis(structured, context.get("planning", {}))
+        return validate_analysis(structured, context.get("planning", {}), scenario)
     if role_id == "decision":
         return validate_decision(structured, context.get("planning", {}), context.get("analysis", {}))
     if role_id == "response":
@@ -948,8 +981,14 @@ _NEGATION_BEFORE_RISK = re.compile(
 )
 _MATERIAL_RISK_REASON = re.compile(
     r"\b(?:fraud|hazard|fire|swell|lawsuit|litigation|breach|unauthori[sz]ed|"
+    r"identity|account ownership|privacy|authorization|sensitive customer|"
     r"irreversible|medical|data loss|contradict|conflict|ambiguit|"
-    r"outside (?:the )?policy limit|critical facts)\b",
+    r"outside (?:the )?policy limit|critical(?:\s+(?:facts|information|details|data))?)\b",
+    re.IGNORECASE,
+)
+_QUALIFICATION_ONLY_REASON = re.compile(
+    r"\b(?:missing information|not available|not provided|verify|verification|"
+    r"confirm|unknown|unverified|status)\b",
     re.IGNORECASE,
 )
 _LOW_RISK_REASON = re.compile(
@@ -1043,7 +1082,53 @@ def _review_assessment(decision: dict[str, Any] | str) -> tuple[bool, str | None
     if required:
         if not reason or reason.lower() == "none":
             reason = "Human review is required before acting on this recommendation."
+        if (
+            _is_qualified_recommendation(decision)
+            and _QUALIFICATION_ONLY_REASON.search(reason)
+            and not _MATERIAL_RISK_REASON.search(reason)
+        ):
+            return False, None
         return True, reason
+    return False, None
+
+
+def _is_qualified_recommendation(decision: dict[str, Any]) -> bool:
+    outcome = as_text(decision.get("decision_outcome")).lower().replace(" ", "_")
+    selected = as_text(decision.get("selected_option") or decision.get("decision"))
+    next_steps = as_list(decision.get("next_steps"))
+    triggers = as_list(decision.get("decision_triggers"))
+    return (
+        outcome == "conditional"
+        and bool(selected)
+        and bool(next_steps or triggers)
+        and not decision.get("violates_mandatory_constraints", False)
+    )
+
+
+def _missing_information_requires_review(
+    research: dict[str, Any],
+    decision: dict[str, Any],
+    qualified: bool,
+    has_missing: bool,
+    informational_request: bool,
+) -> tuple[bool, str | None]:
+    priorities = [
+        as_text(item.get("priority")).casefold()
+        for item in research.get("missing_information", [])
+        if isinstance(item, dict)
+    ]
+    if "critical" in priorities:
+        return True, "Critical information is missing and must be verified before acting."
+    if informational_request:
+        if as_text(decision.get("decision_outcome")).casefold() == "insufficient_information":
+            return True, "Essential information is missing; a safe decision cannot yet be made."
+        return False, None
+    if as_text(decision.get("decision_outcome")).casefold() == "insufficient_information":
+        return True, "Essential information is missing; a safe decision cannot yet be made."
+    if "high" in priorities and not qualified:
+        return True, "Essential information is missing and must be verified before acting."
+    if has_missing and not informational_request and not qualified:
+        return True, "Essential information is missing for this decision and must be verified before acting."
     return False, None
 
 
@@ -1083,6 +1168,12 @@ async def analyze_scenario(
         statuses.append(AgentStatus(id=role.id, name=role.name, status="running"))
         role_memory = memory_context if role.id != "response" else ""
         try:
+            logger.info(
+                "Starting scenario agent: agent=%s scenario_id=%s execution_id=%s",
+                role.id,
+                understanding.get("scenario_id", ""),
+                understanding.get("execution_id", ""),
+            )
             result, structured, issues = await _run_agent(role, scenario, context, client, role_memory)
             context[role.id] = structured
             all_issues.extend(issues)
@@ -1092,14 +1183,29 @@ async def analyze_scenario(
             ]
             agent_results.append(result)
             statuses[-1] = AgentStatus(id=role.id, name=role.name, status="completed")
+            logger.info(
+                "Completed scenario agent: agent=%s scenario_id=%s",
+                role.id,
+                understanding.get("scenario_id", ""),
+            )
         except (OllamaUnavailable, OllamaHTTPError, OllamaResponseError):
             # Infrastructure failure is not an agent finding: stop the pipeline
             # so no misleading "completed" recommendation is produced from an
             # empty upstream context (this was the Planning Agent error case).
+            logger.exception(
+                "Scenario agent infrastructure failure: agent=%s scenario_id=%s",
+                role.id,
+                understanding.get("scenario_id", ""),
+            )
             raise
         except Exception as e:
             # Keep pipeline alive with a transparent error result.
             err = f"{type(e).__name__}: {e}"
+            logger.exception(
+                "Scenario agent execution failed: agent=%s scenario_id=%s",
+                role.id,
+                understanding.get("scenario_id", ""),
+            )
             agent_results.append(AgentAnalysisResponse(
                 id=role.id, name=role.name, focus=role.focus,
                 analysis=f"Error: {err}", structured={"error": err}, status="error", error=err,
@@ -1150,6 +1256,7 @@ async def analyze_scenario(
     context["validation"] = [i.model_dump() for i in deduped]
 
     evidence = _build_evidence(context, decision, research)
+    qualified_recommendation = _is_qualified_recommendation(decision)
     requires_approval, approval_reason = _review_assessment(decision)
     # Deterministic safety overrides. Build a list of *all* applicable bases so
     # a model-provided benign reason can never mask a critical failure.
@@ -1166,10 +1273,28 @@ async def analyze_scenario(
     if mandatory_reason:
         requires_approval = True
         approval_bases.append(mandatory_reason)
-    has_missing = bool(evidence.missing)
-    if has_missing:
+    missing_requires_review, missing_review_reason = _missing_information_requires_review(
+        research,
+        decision,
+        qualified_recommendation,
+        bool(evidence.missing),
+        is_informational_request(scenario),
+    )
+    if missing_requires_review:
         requires_approval = True
-        approval_bases.append("Missing information must be verified before acting.")
+        approval_bases.append(
+            missing_review_reason or "Essential information must be verified before acting."
+        )
+    has_missing = bool(evidence.missing)
+    if (
+        is_informational_request(scenario)
+        and not critical
+        and not agent_errors
+        and not mandatory_reason
+        and not missing_requires_review
+    ):
+        requires_approval = False
+        approval_reason = None
     # Evidence completeness guardrail.
     if not evidence.facts:
         deduped.append(ValidationIssue(agent="planning", field="explicit_facts", issue="No facts were extracted; check planning/scenario extraction.", severity="warning"))

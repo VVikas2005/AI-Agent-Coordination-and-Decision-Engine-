@@ -460,15 +460,20 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   useEffect(() => {
     if (!pendingScenarioId) return undefined;
     let isCurrent = true;
+    let refreshInFlight = false;
 
     async function refreshPendingResult() {
+      if (!isCurrent || refreshInFlight) return;
+      refreshInFlight = true;
       try {
         const latest = await apiRequest(
           `/api/scenarios/${pendingScenarioId}`,
           token,
         );
         if (isCurrent) {
-          setResult(latest);
+          setResult((current) =>
+            current?.id === pendingScenarioId ? latest : current,
+          );
           setError("");
           setPollError("");
           if (latest.status === "approved") {
@@ -477,6 +482,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         }
       } catch (pollError) {
         if (isCurrent) setPollError(errorMessage(pollError));
+      } finally {
+        refreshInFlight = false;
       }
     }
 

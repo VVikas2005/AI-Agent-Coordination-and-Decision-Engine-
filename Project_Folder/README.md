@@ -44,6 +44,8 @@ Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in the backend process
 environment to use a different local Ollama endpoint or model. Set `MONGO_URI`,
 `MONGO_DB_NAME`, and `MONGO_TIMEOUT_MS` (or `MONGODB_URI` / `MONGODB_DATABASE`)
 to use a different MongoDB server or database.
+The backend uses LangChain's `ChatOllama` integration for LLM requests; its
+multi-agent workflow remains the existing five-role sequence.
 
 ## Accounts, review, and publishing
 
@@ -73,6 +75,12 @@ meaningful keywords with the new scenario. Those runs are summarized and added
 to the Planning, Research, Analysis, and Decision prompts as background only;
 the current scenario always takes precedence. Each saved run records the ids it
 reused in `memory_used`.
+
+The Research Agent accesses this history through the read-only,
+role-restricted `search_approved_decisions` tool. Calls validate scenario and
+user scope and log their outcome and duration. This internal memory is
+historical context only; live external research and business-action APIs are
+not connected.
 
 The React app shows a **Previous analyses** section with search, refresh, and
 click-to-open behavior. Selecting a run reloads its full result, including all

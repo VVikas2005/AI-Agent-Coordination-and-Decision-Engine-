@@ -1,5 +1,5 @@
 ﻿import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -107,11 +107,19 @@ def test_scenario_request_trims_surrounding_whitespace() -> None:
 
 def test_ollama_retries_once_with_a_larger_output_limit() -> None:
     client = OllamaClient()
-    with patch.object(client, "_chat_sync", side_effect=[OllamaOutputLimitError("output limit reached"), "Completed recommendation."]) as chat:
+    with patch.object(
+        client,
+        "_chat_once",
+        new_callable=AsyncMock,
+        side_effect=[
+            OllamaOutputLimitError("output limit reached"),
+            "Completed recommendation.",
+        ],
+    ) as chat:
         response = asyncio.run(client.chat(system_prompt="system", user_prompt="scenario", num_predict=350))
     assert response == "Completed recommendation."
-    assert chat.call_count == 2
-    assert chat.call_args_list[1].args[-1] == 700
+    assert chat.await_count == 2
+    assert chat.await_args_list[1].kwargs["num_predict"] == 700
 
 
 def test_json_extracts_object_from_wrapped_text() -> None:

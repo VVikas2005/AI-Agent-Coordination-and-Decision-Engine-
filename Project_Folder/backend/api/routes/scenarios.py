@@ -27,6 +27,7 @@ from backend.llm.ollama_client import (
     OllamaUnavailable,
 )
 from backend.quality import combine_quality
+from backend.tools.registry import call_tool, select_tools
 from backend.workflow.scenario_analysis import analyze_scenario
 from backend.workflow.scenario_enhancement import enhance_scenario_text
 from db.mongo import StorageError
@@ -155,15 +156,30 @@ async def analyze_scenario_route(
 
     started = time.perf_counter()
     relevant_runs: list[dict] = []
-    try:
-        relevant_runs = await run_in_threadpool(
-            scenario_runs.find_relevant_runs,
-            request.scenario,
-            limit=3,
+    research_tool = next(
+        (
+            tool
+            for tool in select_tools("research")
+            if tool.name == "search_approved_decisions"
+        ),
+        None,
+    )
+    if research_tool is not None:
+        tool_result = await run_in_threadpool(
+            call_tool,
+            "research",
+            research_tool.name,
+            scenario=request.scenario,
             user_id=user["id"],
         )
-    except StorageError as error:
-        logger.warning("Long-term memory lookup failed: %s", error)
+        if tool_result.success and isinstance(tool_result.data, list):
+            relevant_runs = tool_result.data
+        else:
+            logger.warning(
+                "Research memory tool unavailable: tool=%s error=%s",
+                tool_result.tool_name,
+                tool_result.error,
+            )
 
     try:
         analysis = await analyze_scenario(

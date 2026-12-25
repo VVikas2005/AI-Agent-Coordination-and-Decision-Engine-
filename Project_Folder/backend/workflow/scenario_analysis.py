@@ -78,7 +78,8 @@ def _format_memory(past_runs: list[dict]) -> str:
             f"  Prior recommendation: {_trim(run.get('recommendation', ''), 260)}"
         )
     return (
-        "Relevant past approved decisions (reference only; current facts take precedence):\n"
+        "Similar approved past analyses from internal decision memory "
+        "(historical reference only; current facts take precedence):\n"
         + "\n".join(entries)
     )
 

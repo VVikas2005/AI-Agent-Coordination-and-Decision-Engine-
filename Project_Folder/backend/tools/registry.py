@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from backend.tools.deadline import check_deadline
 from db.mongo import StorageError
 from db.repository import scenario_runs
 
@@ -54,6 +55,12 @@ _SPECS = (
         allowed_agents=frozenset({"research"}),
         func=_search_approved_decisions,
     ),
+    ToolSpec(
+        name="check_deadline",
+        description="Check whether work taking some days finishes by a deadline.",
+        allowed_agents=frozenset({"analysis"}),
+        func=check_deadline,
+    ),
 )
 _REGISTRY = {spec.name: spec for spec in _SPECS}
 
@@ -78,6 +85,25 @@ def call_tool(agent_id: str, name: str, **kwargs: Any) -> ToolCallResult:
         return _failure("unknown", agent_id, "Unknown tool.", started)
     if agent_id not in spec.allowed_agents:
         return _failure(name, agent_id, "Agent is not authorized for this tool.", started)
+    if name == "check_deadline":
+        if set(kwargs) != {"start_date", "duration_days", "deadline"}:
+            return _failure(name, agent_id, "Invalid tool arguments.", started)
+        outcome = check_deadline(**kwargs)
+        if not outcome["success"]:
+            return _failure(name, agent_id, outcome["error"], started)
+        duration_ms = _duration_ms(started)
+        logger.info(
+            "Agent tool completed: agent=%s tool=%s duration_ms=%d",
+            agent_id,
+            name,
+            duration_ms,
+        )
+        return ToolCallResult(
+            tool_name=name,
+            success=True,
+            data=outcome["data"],
+            duration_ms=duration_ms,
+        )
     if set(kwargs) != {"scenario", "user_id"}:
         return _failure(name, agent_id, "Invalid tool arguments.", started)
 

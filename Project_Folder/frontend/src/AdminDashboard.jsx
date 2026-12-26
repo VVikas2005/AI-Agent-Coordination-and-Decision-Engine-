@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import EvidencePanel from "./EvidencePanel";
 import QualityDashboard from "./QualityDashboard";
+import { DecisionAnalysis } from "./DecisionView";
+import { REVIEW_STATUS } from "./decisionData";
 import { Icon } from "./WorkspaceVisuals";
 import { apiRequest } from "./api";
 
@@ -21,12 +23,12 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
 }
 
-const STATUS_LABELS = {
-  pending_review: "Pending review",
-  approved: "Approved",
-};
+const STATUS_LABELS = Object.fromEntries(
+  Object.entries(REVIEW_STATUS).map(([id, meta]) => [id, meta.label]),
+);
 
 const ACTION_LABELS = {
+  submitted: "Submitted",
   approve_ai: "Approved AI draft",
   edit_approve: "Edited & approved",
   manual: "Manual override",
@@ -47,6 +49,10 @@ function AdminDashboard({ token, currentUser, onLogout }) {
   const [quality, setQuality] = useState(null);
   const [qualityStatus, setQualityStatus] = useState("loading");
   const [qualityError, setQualityError] = useState("");
+
+  useEffect(() => {
+    document.querySelector(".app-nav-link.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTab]);
 
   const loadReviews = useCallback(async () => {
     try {
@@ -237,6 +243,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                 </div>
                 <h1>
                   Decision
+                  {" "}
                   <br />
                   <span>approvals.</span>
                 </h1>
@@ -342,6 +349,11 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                         </div>
                       </details>
 
+                      <details className="review-agents">
+                        <summary>Decision explanation, confidence and evidence</summary>
+                        <DecisionAnalysis run={review} />
+                      </details>
+
                       <label className="manual-label" htmlFor={`manual-${review.id}`}>
                         Edit AI draft or write a manual recommendation
                       </label>
@@ -409,6 +421,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                 </div>
                 <h1>
                   Review
+                  {" "}
                   <br />
                   <span>history.</span>
                 </h1>
@@ -485,7 +498,9 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                         <span className="step-label">
                           {review.username} {review.run_id ? `· ${review.run_id}` : ""}
                         </span>
-                        <h2>{STATUS_LABELS[review.status] || review.status}</h2>
+                        <span className={`agent-state agent-state--${REVIEW_STATUS[review.status]?.tone || "pending"}`}>
+                          {STATUS_LABELS[review.status] || review.status}
+                        </span>
                       </div>
                       <div className="review-meta-right">
                         <div className="report-badges">
@@ -522,6 +537,11 @@ function AdminDashboard({ token, currentUser, onLogout }) {
                         <p>{cleanText(review.final_recommendation)}</p>
                       </div>
                     ) : null}
+
+                    <details className="review-agents">
+                      <summary>Decision explanation of the AI draft</summary>
+                      <DecisionAnalysis run={review} />
+                    </details>
 
                     {review.audit_log?.length > 0 ? (
                       <details className="review-agents">

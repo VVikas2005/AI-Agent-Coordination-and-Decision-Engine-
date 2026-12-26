@@ -1,4 +1,6 @@
-﻿function List({ items, empty = "None recorded." }) {
+﻿import { recordedConfidence } from "./decisionData";
+
+function List({ items, empty = "None recorded." }) {
   if (!items || items.length === 0) return <p className="report-muted">{empty}</p>;
   return <ul className="report-list">{items.map((item, i) => <li key={i}>{typeof item === "string" ? item : JSON.stringify(item)}</li>)}</ul>;
 }
@@ -74,6 +76,7 @@ function statusTone(status) {
 }
 
 export default function ReportDetails({ result }) {
+  const confidence = recordedConfidence(result);
   const report = result?.report || {};
   const agents = result?.agents || [];
   const statuses = result?.agent_statuses || [];
@@ -104,10 +107,10 @@ export default function ReportDetails({ result }) {
           <p className="report-subhead">Generated from the scenario using Planning, Research, Analysis, Decision, and Response agents. Facts and assumptions are shown separately.</p>
         </div>
         <div className="report-badges">
-          <span className={`report-badge report-badge--${(result?.confidence || "medium").toLowerCase()}`}>Confidence: {result?.confidence || "medium"}</span>
-          <span className={`report-badge report-badge--${(result?.decision_outcome || "final").includes("insufficient") || result?.decision_outcome === "conditional" ? "warn" : "ok"}`}>
-            {String(result?.decision_outcome || "final").replaceAll("_", " ")}
-          </span>
+          {confidence && <span className={`report-badge report-badge--${confidence}`}>Confidence: {confidence}</span>}
+          {result?.decision_outcome && (<span className={`report-badge report-badge--${result.decision_outcome.includes("insufficient") || result?.decision_outcome === "conditional" ? "warn" : "ok"}`}>
+            {String(result.decision_outcome).replaceAll("_", " ")}
+          </span>)}
           <span className={`report-badge ${result?.status === "pending_review" ? "report-badge--warn" : "report-badge--ok"}`}>
             Human review: {result?.status === "pending_review" ? "Pending" : (result?.requires_approval || result?.approval_reason ? "Required" : "Not required")}
           </span>
@@ -167,7 +170,7 @@ export default function ReportDetails({ result }) {
               <article key={i} className="report-option">
                 <div className="report-option-head">
                   <strong>{opt.name || `Option ${i + 1}`}</strong>
-                  <span>{opt.confidence || "medium"} confidence</span>
+                  {opt.confidence && <span>{opt.confidence} confidence</span>}
                 </div>
                 {opt.description ? <p>{opt.description}</p> : null}
                 <p><span className="report-k">Advantages:</span> {(opt.benefits || []).length ? opt.benefits.join("; ") : "None stated"}</p>

@@ -1,0 +1,19 @@
+.xm { margin-bottom: 20px; text-align: left; color: var(--text-h); }
+.xm-head, .xm-line { display: flex; align-items: baseline; gap: 10px; }
+.xm-head { justify-content: space-between; }
+.xm-head h3 { margin: 0 0 8px; }
+.xm-list { list-style: none; margin: 0; padding: 0; }
+.xm-row { padding: 10px 12px; border-left: 3px solid #c5cfca; border-bottom: 1px solid rgba(95, 111, 104, 0.2); }
+.xm-row--completed { border-left-color: #3f8a6c; }
+.xm-row--running { border-left-color: #c58a1b; background: rgba(197, 138, 27, 0.1); }
+.xm-row--failed { border-left-color: #b8433a; }
+.xm-status { font-size: 0.85em; }
+.xm-time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.xm-track { position: relative; height: 8px; margin: 6px 0; background: rgba(95, 111, 104, 0.15); }
+.xm-track span { position: absolute; top: 0; bottom: 0; min-width: 3px; background: #3f8a6c; }
+.xm-row--running .xm-track span { background: #c58a1b; }
+.xm-row--failed .xm-track span { background: #b8433a; }
+.xm small { display: block; }
+.xm-retry { color: #8a5d0a; }
+.xm-error { color: #b8433a; margin: 4px 0; overflow-wrap: anywhere; }
+.xm pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; font-size: 0.85em; }

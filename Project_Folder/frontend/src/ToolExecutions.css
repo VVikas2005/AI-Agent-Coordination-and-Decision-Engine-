@@ -1,0 +1,29 @@
+.ws-shell .tx { text-align: left; }
+.ws-shell .tx code { overflow-wrap: anywhere; }
+.ws-shell .tx-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0; }
+.ws-shell .tx-filters label { display: grid; flex: 1 1 160px; gap: 4px; font-size: 12px; }
+.ws-shell .tx-filters select { width: 100%; padding: 9px 10px; border: 1px solid var(--ws-border-strong); border-radius: 8px; background: var(--ws-card); color: var(--ws-text); color-scheme: dark; }
+.ws-shell .tx button:disabled { opacity: 0.5; cursor: default; }
+.ws-shell .tx-list { margin: 0; padding: 0; list-style: none; }
+.ws-shell .tx-list li { border-top: 1px solid var(--ws-border); }
+.ws-shell .tx-list summary { display: grid; grid-template-columns: 14px minmax(0, 1fr) 100px 70px 180px; align-items: center; gap: 12px; padding: 12px 0; color: var(--ws-text); cursor: pointer; list-style: none; }
+.ws-shell .tx-list summary::-webkit-details-marker { display: none; }
+.ws-shell .tx-list summary::before { content: "▸"; }
+.ws-shell .tx-list details[open] summary::before { content: "▾"; }
+.ws-shell .tx-list summary:focus-visible { outline: 2px solid var(--ws-mint); outline-offset: 2px; }
+.ws-shell .tx-list summary .agent-state { align-self: center; justify-self: start; }
+.ws-shell .tx-list .agent-state--retried { color: #9fc3e8; }
+.ws-shell .tx-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ws-shell .tx-name small, .ws-shell .tx-list time { font-size: 12px; color: var(--ws-muted); }
+.ws-shell .tx-duration { font-variant-numeric: tabular-nums; }
+.ws-shell .tx-body { padding: 0 0 14px 26px; }
+.ws-shell .tx-body h3 { margin: 10px 0 4px; font-size: 12px; color: var(--ws-text); }
+.ws-shell .tx-body pre { max-height: 260px; margin: 0; padding: 10px; overflow: auto; border: 1px solid var(--ws-border); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.ws-shell .tx-error pre { color: #f0968b; }
+@media (max-width: 720px) {
+  .ws-shell .tx-list summary { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 10px; }
+  .ws-shell .tx-name { grid-column: 2; }
+  .ws-shell .tx-duration { grid-column: 2; }
+  .ws-shell .tx-list time { grid-column: 2 / -1; }
+  .ws-shell .tx-body { padding-left: 0; }
+}

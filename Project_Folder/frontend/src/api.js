@@ -25,6 +25,9 @@ export async function apiRequest(path, token, options = {}) {
   } catch {
     payload = null;
   }
+  if (response.ok && payload === null) {
+    throw new Error("The backend returned an unreadable response.");
+  }
   if (!response.ok) {
     let message = `Request failed with status ${response.status}.`;
     if (typeof payload?.detail === "string") {

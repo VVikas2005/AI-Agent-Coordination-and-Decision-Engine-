@@ -1,0 +1,39 @@
+.ws-shell .di, .ws-shell .di-page { text-align: left; }
+.ws-shell .di { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.ws-shell .di > p.dash-card { margin: 0; }
+.ws-shell .di h3 { margin: 16px 0 4px; font-size: 13px; color: var(--ws-text); }
+.ws-shell .di ul, .ws-shell .di ol { margin: 6px 0; padding-left: 18px; }
+.ws-shell .di li { margin-bottom: 8px; }
+.ws-shell .di small { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ws-muted); }
+.ws-shell .di .di-found { color: var(--ws-mint); }
+.ws-shell .di .di-decision { font-size: 17px; color: var(--ws-text); white-space: pre-line; }
+.ws-shell .di .di-muted { color: var(--ws-muted); }
+.ws-shell .di details { padding: 10px 0; border-top: 1px solid var(--ws-border); }
+.ws-shell .di summary { cursor: pointer; color: var(--ws-text); }
+.ws-shell .di summary .agent-state { margin-left: 10px; }
+.ws-shell .di pre { max-height: 240px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.ws-shell .di-meter { display: grid; grid-template-columns: minmax(0, 1fr) 120px minmax(90px, auto); align-items: center; gap: 12px; margin-top: 10px; }
+.ws-shell .di-meter strong { color: var(--ws-text); }
+.ws-shell .di-meter progress { width: 100%; accent-color: var(--ws-sage); }
+.ws-shell .di-steps { display: flex; gap: 3px; }
+.ws-shell .di-steps i { flex: 1; height: 8px; border-radius: 2px; background: var(--ws-border-strong); }
+.ws-shell .di-steps--low .is-on { background: #f0968b; }
+.ws-shell .di-steps--medium .is-on { background: var(--ws-gold); }
+.ws-shell .di-steps--high .is-on { background: var(--ws-mint); }
+.ws-shell .di-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: start; gap: 16px; }
+.ws-shell .di-filter { display: grid; gap: 4px; font-size: 12px; }
+.ws-shell .di-filter select { padding: 9px; border: 1px solid var(--ws-border-strong); border-radius: 8px; background: var(--ws-card); color: var(--ws-text); color-scheme: dark; }
+.ws-shell .di-list { max-height: 70vh; overflow-y: auto; margin-top: 10px; }
+.ws-shell .di-list button { display: block; width: 100%; padding: 10px; border: 0; border-top: 1px solid var(--ws-border); background: none; color: var(--ws-text); text-align: left; cursor: pointer; }
+.ws-shell .di-list button[aria-pressed="true"] { background: var(--ws-elevated); box-shadow: inset 3px 0 0 var(--ws-mint); }
+.ws-shell .di-list span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ws-shell .di-list small { color: var(--ws-muted); }
+.ws-shell .di-open { margin-bottom: 14px; }
+@media (max-width: 900px) {
+  .ws-shell .di-layout { grid-template-columns: minmax(0, 1fr); }
+  .ws-shell .di-list { max-height: 260px; }
+}
+@media (max-width: 480px) {
+  .ws-shell .di-meter { grid-template-columns: minmax(0, 1fr) auto; }
+  .ws-shell .di-meter > :first-child { grid-column: 1 / -1; }
+}

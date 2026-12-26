@@ -1,0 +1,32 @@
+.wg { container-type: inline-size; margin-bottom: 16px; }
+.wg-flow { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 22px; }
+.wg-step { --wg: #8a9991; position: relative; flex: 1; min-width: 0; }
+.wg--completed { --wg: #3f8a6c; }
+.wg--running { --wg: #c58a1b; }
+.wg--failed { --wg: #b8433a; }
+/* Edge leading into each node takes that node's state. */
+.wg-step + .wg-step::before { content: ""; position: absolute; left: 50%; bottom: 100%; height: 22px; border-left: 2px solid var(--wg); }
+.wg-step + .wg-step::after { content: ""; position: absolute; left: calc(50% - 4px); top: -6px; border: 5px solid transparent; border-top-color: var(--wg); border-bottom: 0; }
+.wg--pending + .wg--pending::before, .wg-step.wg--pending::before { border-style: dashed; }
+.wg-node { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; font: inherit; color: inherit; background: transparent; border: 2px solid var(--wg); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
+.wg--pending .wg-node { border-style: dashed; }
+.wg-node strong { font-size: 0.85em; line-height: 1.25; }
+.wg-state { color: var(--wg); font-size: 0.8em; font-weight: 600; }
+.wg-node.is-source { background: rgba(95, 111, 104, 0.14); }
+.wg-node[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--wg); }
+.wg-node:focus-visible { outline: 2px solid currentColor; outline-offset: 5px; }
+.wg--running .wg-node { animation: wg-pulse 1.6s ease-in-out infinite; }
+@keyframes wg-pulse { 50% { background: rgba(197, 138, 27, 0.2); } }
+.wg-detail { margin-top: 14px; padding: 12px; border: 1px solid rgba(95, 111, 104, 0.35); border-radius: 10px; overflow-wrap: anywhere; }
+.wg-detail h4, .wg-detail h5 { margin: 0 0 8px; }
+.wg-detail h5 { margin-top: 12px; }
+.wg-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0; }
+.wg-detail dd { margin: 0; }
+.wg-detail p { margin: 4px 0; }
+.wg-detail pre { white-space: pre-wrap; max-height: 260px; overflow: auto; font-size: 0.85em; }
+@container (min-width: 600px) {
+  .wg-flow { flex-direction: row; }
+  .wg-step + .wg-step::before { left: auto; right: 100%; bottom: auto; top: 50%; width: 22px; height: 0; border-left: 0; border-top: 2px solid var(--wg); }
+  .wg-step + .wg-step::after { left: -6px; top: calc(50% - 4px); border: 5px solid transparent; border-left-color: var(--wg); border-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .wg--running .wg-node { animation: none; } }

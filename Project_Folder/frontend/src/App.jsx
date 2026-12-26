@@ -1,14 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import "./App.css";
 import "./WorkspaceUI.css";
-import AdminDashboard from "./AdminDashboard";
+import "./StageOne.css";
+import Dashboard from "./Dashboard";
+import { RUN_STATUS } from "./runStatus";
+import { normalizeAgentStatus } from "./WorkspaceVisuals";
 import AuthPanel from "./AuthPanel";
 import BriefExport from "./BriefExport";
 import EvidencePanel from "./EvidencePanel";
+import ExecutionMonitor from "./ExecutionMonitor";
 import ReportDetails from "./ReportDetails";
-import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
+import "./Polish.css";
+import "./DecisionView.css";
+import { recordedConfidence, REVIEW_STATUS } from "./decisionData";
 import TemplateFields from "./ScenarioTemplates";
 import { SCENARIO_TEMPLATES } from "./templateCatalog";
 import {
@@ -24,6 +30,12 @@ import {
   getRiskSummary,
 } from "./WorkspaceVisuals";
 import { apiRequest, UNAUTHORIZED_EVENT } from "./api";
+
+// Loaded on demand to keep the first download small.
+const AdminDashboard = lazy(() => import("./AdminDashboard"));
+const LandingPage = lazy(() => import("./LandingPage"));
+const DecisionsPage = lazy(() => import("./DecisionsPage"));
+const ToolExecutions = lazy(() => import("./ToolExecutions"));
 
 const AGENT_DETAILS = {
   planning: {
@@ -305,6 +317,15 @@ function App() {
 
 function UserWorkspace({ token, currentUser, onLogout }) {
   const [activePage, setActivePage] = useState("workspace");
+  const [decisionRunId, setDecisionRunId] = useState(null);
+  useEffect(() => {
+    document.querySelector(".app-nav-link.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activePage]);
+  const openDecision = (runId) => {
+    setDecisionRunId(runId || null);
+    setActivePage("decisions");
+    window.scrollTo({ top: 0 });
+  };
   const [scenario, setScenario] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateValues, setTemplateValues] = useState({});
@@ -333,6 +354,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [qualityError, setQualityError] = useState("");
   const analysisInFlight = useRef(false);
   const requestIdRef = useRef(null);
+  const [monitorId, setMonitorId] = useState(null);
   const pendingScenarioId =
     result?.status === "pending_review" ? result.id : null;
 
@@ -370,6 +392,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setHistoryError("");
     try {
       const run = await apiRequest(`/api/runs/${runId}`, token);
+      setMonitorId(null);
       setResult(run);
       setSelectedRunId(runId);
       setShowAllAgents(true);
@@ -382,6 +405,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (loadError) {
       setHistoryError(errorMessage(loadError));
+      // The message is shown on History, so go there if opened from elsewhere.
+      setActivePage("history");
     }
   }
 
@@ -417,7 +442,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setTemplateId(id);
     setTemplateValues({});
     setScenario("");
-    setResult(null);
+    setMonitorId(null);
+      setResult(null);
     setSelectedRunId(null);
     setError("");
     setEnhancementNote("");
@@ -425,7 +451,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
 
   function buildFromTemplate(text) {
     setScenario(text);
-    setResult(null);
+    setMonitorId(null);
+      setResult(null);
     setSelectedRunId(null);
     setError("");
     setEnhancementNote("");
@@ -549,6 +576,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setEnhancementNote(
         response.note || "AI-enhanced wording. Review it before running the agents."
       );
+      setMonitorId(null);
       setResult(null);
       setSelectedRunId(null);
     } catch (enhanceError) {
@@ -574,11 +602,13 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     requestIdRef.current = createRequestId();
     setError("");
     setEnhancementNote("");
-    setResult(null);
+    setMonitorId(null);
+      setResult(null);
     setShowAllAgents(false);
     setSelectedAgentOutput("");
     setSelectedRunId(null);
     setIsAnalyzing(true);
+    setMonitorId(requestIdRef.current);
 
     try {
       const response = await apiRequest("/api/scenarios/analyze", token, {
@@ -605,8 +635,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   }
 
   const navItems = [
+    { id: "dashboard", label: "Dashboard", icon: "bars" },
     { id: "workspace", label: "Workspace", icon: NAV_ICONS.workspace },
     { id: "agents", label: "Agents", icon: NAV_ICONS.agents },
+    { id: "decisions", label: "Decisions", icon: "scale" },
+    { id: "tools", label: "Tools", icon: "layers" },
     { id: "history", label: "History", icon: NAV_ICONS.history },
     { id: "quality", label: "Quality", icon: NAV_ICONS.quality },
   ];
@@ -645,7 +678,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
               key={item.id}
               type="button"
               className={`app-nav-link${activePage === item.id ? " is-active" : ""}`}
-              onClick={() => setActivePage(item.id)}
+              onClick={() => {
+                if (item.id === "decisions") setDecisionRunId(null);
+                setActivePage(item.id);
+              }}
               aria-current={activePage === item.id ? "page" : undefined}
             >
               <Icon name={item.icon} size={15} className="app-nav-icon" />
@@ -688,6 +724,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 </div>
                 <h1>
                   Better decisions,
+                  {" "}
                   <br />
                   <span>from every angle.</span>
                 </h1>
@@ -805,7 +842,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       value={scenario}
                       onChange={(event) => {
                         setScenario(event.target.value);
-                        setResult(null);
+                        setMonitorId(null);
+      setResult(null);
                         setSelectedRunId(null);
                         setError("");
                         setEnhancementNote("");
@@ -895,6 +933,16 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   )}
                 </div>
 
+                {(isAnalyzing || result || error) && result?.review_action !== "manual" && (
+                  <ExecutionMonitor
+                    key={monitorId || result?.run_id || "saved"}
+                    token={token}
+                    requestId={monitorId}
+                    live={isAnalyzing}
+                    result={result}
+                  />
+                )}
+
                 <AnimatePresence mode="wait">
                 {isAnalyzing ? (
                   <motion.div key="analyzing" {...briefMotion}>
@@ -911,7 +959,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         </p>
                       </div>
                     </div>
-                    <AgentPipeline isAnalyzing variant="showcase" />
                     <BriefSkeleton />
                     <p className="analysis-elapsed">
                       Elapsed: {Math.floor(analyzingSeconds / 60)}m {analyzingSeconds % 60}s
@@ -937,7 +984,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   <motion.div key="pending" {...briefMotion}>
                     <div className={`pending-state pending-state--${result.status || "pending_review"}`} role="status">
                       <span className="pending-icon" aria-hidden="true">!</span>
-                      <h3>Waiting for administrator review</h3>
+                      <h3>
+                        {result.status === "pending_review"
+                          ? "Waiting for administrator review"
+                          : `Review status: ${REVIEW_STATUS[result.status]?.label || result.status}`}
+                      </h3>
                       <p>
                         {result.approval_reason ||
                           "This decision needs an additional review."}
@@ -952,23 +1003,29 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         <p className="pending-note" role="alert">{pollError}</p>
                       ) : null}
                     </div>
+                    {result.run_id && (
+                      <button type="button" className="dash-btn di-open" onClick={() => openDecision(result.run_id)}>
+                        View review details
+                      </button>
+                    )}
                     <EvidencePanel evidence={result.evidence} />
                   </motion.div>
                 ) : result ? (
                   <motion.div key="result" {...briefMotion}>
                   <div className="analysis-result">
-                    {result.review_action !== "manual" && result.agent_statuses?.length > 0 ? (
-                      <AgentPipeline statuses={result.agent_statuses} variant="compact" />
-                    ) : null}
-
                     <div className="ws-report-head">
                       <span className="ws-mono-label">EXECUTIVE DECISION REPORT</span>
                       <h3>Executive recommendation</h3>
                     </div>
+                    {result.run_id && (
+                      <button type="button" className="dash-btn di-open" onClick={() => openDecision(result.run_id)}>
+                        Explain this decision
+                      </button>
+                    )}
 
                     <div className="ws-brief-overview">
                       <div className="ws-brief-metrics">
-                        {result.confidence && result.review_action !== "manual" ? (
+                        {recordedConfidence(result) ? (
                           <div
                             className="ws-metric"
                             title={
@@ -1034,7 +1091,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           ) : (
                             <>
                               {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
-                              {result.confidence ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
+                              {recordedConfidence(result) ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
                               <span className={`report-badge ${result.requires_approval || result.approval_reason ? "report-badge--warn" : "report-badge--ok"}`}>
                                 Human review: {result.requires_approval || result.approval_reason ? "Required" : "Not required"}
                               </span>
@@ -1324,6 +1381,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 </div>
                 <h1 id="history-heading">
                   Decision
+                  {" "}
                   <br />
                   <span>archive.</span>
                 </h1>
@@ -1369,6 +1427,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 ? Math.round(durations.reduce((sum, run) => sum + Number(run.duration_ms), 0) / durations.length)
                 : 0;
               const memoryRuns = history.filter((run) => (run.memory_used || []).length > 0).length;
+              const rated = history.filter((run) => typeof run.feedback?.helpful === "boolean");
+              const helpfulRuns = rated.filter((run) => run.feedback.helpful).length;
+              const longestMs = Math.max(0, ...durations.map((run) => Number(run.duration_ms)));
               const recent = [...history].slice(0, 8).reverse();
               const chartItems = recent.map((run, index) => ({
                 label: `R${index + 1}`,
@@ -1394,6 +1455,16 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       <strong className="history-stat-value">{memoryRuns}</strong>
                       <span className="history-stat-note">Runs that referenced past decisions</span>
                     </article>
+                    <article className="history-stat">
+                      <span className="history-stat-label">Longest run</span>
+                      <strong className="history-stat-value">{longestMs ? `${(longestMs / 1000).toFixed(1)}s` : "—"}</strong>
+                      <span className="history-stat-note">Among listed runs</span>
+                    </article>
+                    <article className="history-stat">
+                      <span className="history-stat-label">Rated helpful</span>
+                      <strong className="history-stat-value">{rated.length ? `${helpfulRuns}/${rated.length}` : "—"}</strong>
+                      <span className="history-stat-note">{rated.length ? "Of runs with feedback" : "No feedback yet"}</span>
+                    </article>
                   </div>
                   <div className="history-chart-card">
                     <div className="agent-latest-head">
@@ -1409,6 +1480,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
               );
             })()}
 
+            {historyStatus === "ready" && historyError && (
+              <p className="history-message history-message--error" role="alert">{historyError}</p>
+            )}
             {historyStatus === "loading" ? (
               <p className="history-message">Loading previous analyses…</p>
             ) : historyStatus === "error" ? (
@@ -1442,6 +1516,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     </span>
                     <span className="history-meta">
                       <span>{run.agent_count} agents</span>
+                      {RUN_STATUS[run.status] ? (
+                        <span className={`agent-state agent-state--${RUN_STATUS[run.status].tone}`}>
+                          {RUN_STATUS[run.status].label}
+                        </span>
+                      ) : null}
                       <span>{run.model}</span>
                       {run.duration_ms ? (
                         <span>{(run.duration_ms / 1000).toFixed(1)}s</span>
@@ -1461,6 +1540,21 @@ function UserWorkspace({ token, currentUser, onLogout }) {
             )}
           </motion.section>
         )}
+
+        {activePage === "dashboard" && (
+          <Dashboard
+            onExplain={openDecision}
+            token={token}
+            isAnalyzing={isAnalyzing}
+            onOpenRun={(runId) => {
+              void openHistoryRun(runId);
+            }}
+          />
+        )}
+
+        {activePage === "decisions" && <Suspense fallback={<p className="page-fallback" role="status">Loading…</p>}><DecisionsPage token={token} initialRunId={decisionRunId} /></Suspense>}
+
+        {activePage === "tools" && <Suspense fallback={<p className="page-fallback" role="status">Loading…</p>}><ToolExecutions token={token} /></Suspense>}
 
         {activePage === "quality" && (
           <motion.div key="quality-page" {...briefMotion}>
@@ -1547,6 +1641,7 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
           </div>
           <h1>
             Meet the
+            {" "}
             <br />
             <span>review team.</span>
           </h1>
@@ -1579,6 +1674,8 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             const meta = AGENT_DETAILS[agent.id] || {};
             const output = result?.agents?.find((item) => item.id === agent.id);
             const words = output ? wordCount(output.analysis) : 0;
+            const reported = result?.agent_statuses?.find((item) => item.id === agent.id);
+            const state = reported ? normalizeAgentStatus(reported.status) : null;
             const sharePct = output ? Math.max((words / maxWords) * 100, 6) : 0;
             return (
               <button
@@ -1595,6 +1692,9 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
                 <span className="agent-list-body">
                   <span className="agent-list-name">{agent.name}</span>
                   <span className="agent-list-focus">{agent.focus}</span>
+                  {state && !isManualRecommendation ? (
+                    <span className={`agent-state agent-state--${state.tone}`}>{state.label}</span>
+                  ) : null}
                   {output ? (
                     <span className="agent-list-meter">
                       <span className="agent-list-meta">{words} words in latest run</span>

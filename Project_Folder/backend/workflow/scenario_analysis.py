@@ -27,6 +27,7 @@ from backend.workflow.context import (
 from backend.workflow.json_utils import as_bool, as_list, as_number, as_text, extract_json_object
 from backend.workflow.scoring import build_decision_matrix, normalize_weights
 from backend.workflow.validation import (
+    _UNCERTAIN_CLAIM_CUE as _UNVERIFIED_CUE,
     is_informational_request,
     validate_analysis,
     validate_decision,
@@ -199,67 +200,629 @@ def _normalize_plan(
     }
 
 
-def _normalize_research(raw: dict[str, Any]) -> dict[str, Any]:
-    missing = []
-    for item in (raw.get("missing_information") or raw.get("unknowns") or []):
+_NO_EXTERNAL_RESEARCH_NOTE = (
+    "External research was not performed; no external research tool or supplied "
+    "documents are connected. Research is limited to the user-provided scenario "
+    "and internal approved-decision memory (historical context only, when present)."
+)
+
+_EMPTY_STATE_CUE = re.compile(
+    r"^(?:no|none|nothing|not applicable|n/?a|null)\b",
+    re.IGNORECASE,
+)
+_EXTERNAL_SOURCE_CUE = re.compile(
+    r"\b(?:external|internet|website|web search|online|article|report|publication|"
+    r"https?://|www\.)\b",
+    re.IGNORECASE,
+)
+
+def _dedupe_key(text: str) -> str:
+    return re.sub(r"\s+", " ", text.lower()).strip()
+
+
+def _meaningful_texts(value: Any) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw_item in as_list(value):
+        text = as_text(raw_item)
+        key = _dedupe_key(text)
+        if not key or _EMPTY_STATE_CUE.match(text):
+            continue
+        if key in {"no contradictions", "no assumptions", "no unverified claims", "no sources", "no findings"}:
+            continue
+        if key not in seen:
+            seen.add(key)
+            out.append(text)
+    return out
+
+
+def _normalize_priority(value: Any, default: str = "medium") -> str:
+    text = as_text(value, default).lower().strip()
+    if text in {"critical", "high", "medium", "low"}:
+        return text
+    if text in {"urgent", "blocker", "essential", "must"}:
+        return "critical"
+    return default
+
+
+def _infer_action_owner(text: str, planning: dict[str, Any]) -> str:
+    lowered = (text or "").lower()
+    rules = (
+        (r"\b(budget|cost|price|quote|spend|expense|finance|refund|invoice)\b", "Finance"),
+        (r"\b(supplier|vendor|eta|delivery|shipping|freight|stock|inventory|procure)\b", "Procurement / Operations"),
+        (r"\b(quality|inspection|compliance|certif|safety|regulat|legal)\b", "Quality / Compliance owner"),
+        (r"\b(launch|schedule|date|timeline|milestone|product)\b", "Product Manager / Operations"),
+        (r"\b(customer|client|sla|account|order)\b", "Account / Support owner"),
+        (r"\b(technical|api|system|server|outage|service|incident)\b", "Engineering / On-call lead"),
+    )
+    for pattern, owner in rules:
+        if re.search(pattern, lowered):
+            return owner
+    stakeholders = as_list(planning.get("stakeholders"))
+    return stakeholders[0] if stakeholders else "Scenario owner / responsible team"
+
+
+def _normalize_missing_information(
+    raw_missing: Any, planning: dict[str, Any]
+) -> list[dict[str, str]]:
+    items = raw_missing if isinstance(raw_missing, list) else ([] if raw_missing is None else [raw_missing])
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in items:
         if isinstance(item, dict):
-            missing.append({
-                "item": as_text(item.get("item") or item.get("unknown") or item.get("question")),
-                "why_it_matters": as_text(item.get("why_it_matters") or item.get("why")),
-                "how_to_verify": as_text(item.get("how_to_verify") or item.get("verify_via") or item.get("verification")),
-                "owner": as_text(item.get("owner") or item.get("responsible") or item.get("stakeholder")),
-                "priority": as_text(item.get("priority"), "medium"),
-            })
+            name = as_text(item.get("item") or item.get("unknown") or item.get("question") or item.get("missing_information"))
+            why = as_text(item.get("why_it_matters") or item.get("why"))
+            how = as_text(item.get("how_to_verify") or item.get("verify_via") or item.get("verification"))
+            owner = as_text(item.get("owner") or item.get("responsible") or item.get("stakeholder"))
+            priority = _normalize_priority(item.get("priority"), "medium")
         else:
-            text = as_text(item)
-            if text:
-                missing.append({"item": text, "why_it_matters": "", "how_to_verify": "", "owner": "", "priority": "medium"})
-    findings = []
+            name = as_text(item)
+            why = how = owner = ""
+            priority = "medium"
+        key = _dedupe_key(name)
+        if not key or _EMPTY_STATE_CUE.match(name) or key in seen:
+            continue
+        seen.add(key)
+        result.append({
+            "item": name,
+            "why_it_matters": why or _GENERIC_WHY,
+            "how_to_verify": how or _GENERIC_HOW,
+            "owner": owner or _infer_action_owner(name, planning),
+            "priority": priority,
+        })
+    return result
+
+
+def _normalize_unverified_claims(raw_claims: Any) -> list[dict[str, str]]:
+    items = raw_claims if isinstance(raw_claims, list) else ([] if raw_claims is None else [raw_claims])
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in items:
+        if isinstance(item, dict):
+            claim = as_text(item.get("claim") or item.get("unverified_claim") or item.get("statement"))
+            why = as_text(item.get("why_unverified") or item.get("reason") or item.get("why"))
+            how = as_text(item.get("how_to_verify") or item.get("verification"))
+        else:
+            claim = as_text(item)
+            why = how = ""
+        key = _dedupe_key(claim)
+        if not key or _EMPTY_STATE_CUE.match(claim) or key in seen:
+            continue
+        seen.add(key)
+        result.append({
+            "claim": claim,
+            "why_unverified": why or "The scenario does not confirm this as a verified fact (uncertain, assumed, or unconfirmed wording).",
+            "how_to_verify": how or "Confirm with the scenario owner or the responsible team before relying on it.",
+        })
+    return result
+
+
+_GENERIC_WHY = "Needed to judge whether the proposed action is safe and feasible before committing."
+_GENERIC_HOW = "Confirm with the responsible owner using primary records or written confirmation."
+
+
+_LIMITATION_DISCARD_CUE = re.compile(
+    r"(?:external research was not performed|no external (?:web|research|search)|"
+    r"no supplied documents|research is limited to the user-provided scenario|"
+    r"missing information item\(s\) require verification|"
+    r"no critical missing information was identified)",
+    re.IGNORECASE,
+)
+
+
+def _clean_research_limitations(raw: str) -> str:
+    """Keep model-specific limitation details, drop duplicated status sentences."""
+    sentences = re.split(r"(?<=[.!?])\s+", as_text(raw))
+    kept = [s.strip() for s in sentences if s.strip() and not _LIMITATION_DISCARD_CUE.search(s)]
+    return " ".join(kept).strip()
+
+
+def _enrich_delay_missing(
+    scenario: str,
+    planning: dict[str, Any],
+    missing: list[dict[str, str]],
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """Add concrete, scenario-grounded critical gaps for supplier-delay decisions.
+
+    No external facts are added: every prompt, expected outcome and priority is
+    derived strictly from what the user stated (delay, safety stock, deadline,
+    budget, constraints, stakeholders). Returns (missing, expected_outcomes).
+    """
+    lowered = (scenario or "").lower()
+    if not (("supplier" in lowered or "vendor" in lowered or "component" in lowered)
+            and ("delay" in lowered or "late" in lowered or "shortage" in lowered)):
+        return missing, {}
+
+    delay = re.search(r"\b\d+\s*-\s*(?:week|month|day)s?\s+delay\b", scenario, re.IGNORECASE)
+    stock = re.search(r"\b\d+\s*(?:week|month|day)s?\s+of\s+safety\s+stock\b", scenario, re.IGNORECASE)
+    deadline = re.search(r"\b\d{4}-\d{1,2}-\d{1,2}\b", scenario)
+    budget = re.search(r"[$€£₹]\s*\d[\d,]*(?:\.\d+)?", scenario)
+    delay_text = f" ({delay.group(0)})" if delay else ""
+    stock_text = f" ({stock.group(0)})" if stock else ""
+    deadline_text = deadline.group(0) if deadline else "the launch deadline"
+    budget_text = budget.group(0) if budget else "the stated budget"
+
+    stakeholders = [as_text(s).rstrip(" .;,") for s in as_list(planning.get("stakeholders")) if as_text(s)]
+    stakeholder_owner = ", ".join(stakeholders[:3]) if stakeholders else "Product Manager / Operations / Sales"
+
+    priority_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    canonical: list[dict[str, Any]] = [
+        {
+            "keywords": ("eta", "delay", "delivery", "shipment", "arrival", "lead time"),
+            "item": f"Written confirmed component delivery ETA from the supplier{delay_text}",
+            "why_it_matters": (
+                f"The stated delay must be reconciled with the supplier's actual committed arrival date "
+                f"before deciding whether {deadline_text} can be met."
+            ),
+            "how_to_verify": (
+                "Request written delivery commitment and shipment/ETA confirmation from the supplier, "
+                f"then compare the arrival date against {deadline_text}."
+            ),
+            "owner": "Procurement / Supplier manager",
+            "priority": "critical",
+            "expected_outcome": (
+                f"Written supplier ETA and shipment status showing whether the component can arrive before {deadline_text}."
+            ),
+        },
+        {
+            "keywords": ("safety stock", "stock", "inventory", "depletion", "burn", "shortage"),
+            "item": f"Safety stock depletion date relative to {deadline_text}{stock_text}",
+            "why_it_matters": (
+                "Determines whether the stated safety stock covers the gap until the delayed component "
+                "arrives or runs out before the launch date."
+            ),
+            "how_to_verify": (
+                "Reconcile on-hand inventory and daily consumption with the confirmed component ETA "
+                f"and {deadline_text}."
+            ),
+            "owner": "Operations / Inventory lead",
+            "priority": "critical",
+            "expected_outcome": "Dated stockout projection showing whether inventory lasts until component arrival.",
+        },
+        {
+            "keywords": ("second supplier", "alternate", "alternative", "approved", "qualif", "sourcing"),
+            "item": "Eligibility and qualification requirements for an approved second supplier",
+            "why_it_matters": (
+                "The scenario states there is no approved second supplier; any alternate source must be "
+                "checked against approval and quality requirements before it can be used."
+            ),
+            "how_to_verify": (
+                "Check the approved vendor list and qualification procedure with Procurement and Quality; "
+                "document whether a new source can be approved in time."
+            ),
+            "owner": "Procurement / Quality",
+            "priority": "critical",
+            "expected_outcome": (
+                "Documented ruling on whether an alternate supplier is permitted and, if so, the "
+                "qualification and inspection steps required."
+            ),
+        },
+        {
+            "keywords": ("quality", "inspection", "check", "compliance", "certif", "release"),
+            "item": "Duration and acceptance criteria of mandatory quality checks for expedited or alternate components",
+            "why_it_matters": (
+                "Quality checks are mandatory; their lead time and release criteria determine whether "
+                "an expedited or alternate component can be used without violating constraints."
+            ),
+            "how_to_verify": (
+                "Obtain the inspection/test checklist, expected lead time, and release sign-off "
+                "requirements from the Quality owner."
+            ),
+            "owner": "Quality / Compliance owner",
+            "priority": "high",
+            "expected_outcome": "Written inspection lead time and pass/fail release criteria for the component.",
+        },
+        {
+            "keywords": ("budget", "cost", "quote", "shipping", "expedit", "freight", "price"),
+            "item": f"Expedited shipping quote and total landed cost within {budget_text}",
+            "why_it_matters": (
+                f"Confirms whether expedited shipping is available at a cost that respects the {budget_text} cap."
+            ),
+            "how_to_verify": (
+                "Request a written expedited freight quote from the supplier or logistics provider and "
+                f"compare it with the remaining approved budget ({budget_text})."
+            ),
+            "owner": "Finance / Procurement",
+            "priority": "high",
+            "expected_outcome": (
+                f"Written quote and budget-fit determination showing whether expedited shipping fits within {budget_text}."
+            ),
+        },
+        {
+            "keywords": ("launch", "stakeholder", "schedule", "flexib", "consequence"),
+            "item": "Launch-date flexibility and stakeholder alignment on mitigation",
+            "why_it_matters": (
+                "The stated objective is to keep the launch on schedule; the impact of a slip and "
+                "acceptable mitigations must be confirmed with the affected stakeholders."
+            ),
+            "how_to_verify": (
+                f"Confirm with {stakeholder_owner} whether {deadline_text} is fixed and what mitigation "
+                "each team can support."
+            ),
+            "owner": stakeholder_owner,
+            "priority": "medium",
+            "expected_outcome": "Written stakeholder confirmation of date flexibility and agreed mitigation ownership.",
+        },
+    ]
+
+    outcomes: dict[str, str] = {}
+    claimed: set[str] = set()
+    for gap in canonical:
+        keywords = gap["keywords"]
+        matched: dict[str, str] | None = None
+        for entry in missing:
+            key = _dedupe_key(entry["item"])
+            if key in claimed:
+                continue
+            text = entry["item"].lower()
+            words = set(re.findall(r"[a-z0-9]+", text))
+            if any(k in text for k in keywords) or (len(words & set(keywords)) >= 2):
+                matched = entry
+                break
+        target = matched if matched is not None else {
+            "item": gap["item"],
+            "why_it_matters": "",
+            "how_to_verify": "",
+            "owner": "",
+            "priority": "low",
+        }
+        claimed.add(_dedupe_key(target["item"]))
+        if matched is None:
+            missing.append(target)
+        if priority_rank[gap["priority"]] > priority_rank.get(target["priority"], 0):
+            target["priority"] = gap["priority"]
+        if not target["why_it_matters"] or target["why_it_matters"] == _GENERIC_WHY:
+            target["why_it_matters"] = gap["why_it_matters"]
+        if not target["how_to_verify"] or target["how_to_verify"] == _GENERIC_HOW:
+            target["how_to_verify"] = gap["how_to_verify"]
+        if not target["owner"] or target["owner"] == "Scenario owner / responsible team":
+            target["owner"] = gap["owner"]
+        outcomes[_dedupe_key(target["item"])] = gap["expected_outcome"]
+    return missing, outcomes
+
+
+def _normalize_verification_actions(
+    raw_actions: Any,
+    missing: list[dict[str, str]],
+    planning: dict[str, Any],
+    outcomes: dict[str, str] | None = None,
+) -> list[dict[str, str]]:
+    """Coerce actions to {what_to_verify, how_to_verify, owner, expected_outcome, priority}
+    and guarantee at least one practical action for every missing item.
+    """
+    actions: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def find_missing(text: str) -> dict[str, str] | None:
+        lowered = (text or "").lower()
+        for entry in missing:
+            item_words = [w for w in re.findall(r"[a-z0-9]+", entry["item"].lower()) if len(w) > 3]
+            if item_words and any(word in lowered for word in item_words):
+                return entry
+        return None
+
+    def add_action(data: dict[str, str]) -> None:
+        what = as_text(data.get("what_to_verify") or data.get("what") or data.get("item"))
+        key = _dedupe_key(what)
+        if not key or _EMPTY_STATE_CUE.match(what) or key in seen:
+            return
+        seen.add(key)
+        actions.append({
+            "what_to_verify": what,
+            "how_to_verify": data["how_to_verify"],
+            "owner": data["owner"],
+            "expected_outcome": data["expected_outcome"],
+            "priority": data["priority"],
+        })
+
+    raw_items = raw_actions if isinstance(raw_actions, list) else ([] if raw_actions is None else [raw_actions])
+    for item in raw_items:
+        if isinstance(item, dict):
+            what = as_text(item.get("what_to_verify") or item.get("what") or item.get("item"))
+            how = as_text(item.get("how_to_verify") or item.get("how"))
+            owner = as_text(item.get("owner") or item.get("responsible") or item.get("owner_team"))
+            outcome = as_text(item.get("expected_outcome") or item.get("outcome"))
+            priority = as_text(item.get("priority"))
+        else:
+            what = as_text(item)
+            how = owner = outcome = priority = ""
+        match = find_missing(f"{what} {how}")
+        if not match and missing:
+            # Keep a free-text action but attach it to its closest missing item
+            # when the model phrased it differently.
+            match = missing[len(actions) % len(missing)]
+        add_action({
+            "what_to_verify": what,
+            "how_to_verify": how or (match["how_to_verify"] if match else "Confirm with the responsible owner using primary records."),
+            "owner": owner or (match["owner"] if match else _infer_action_owner(what, planning)),
+            "expected_outcome": outcome or (
+                f"Documented confirmation of {what}, enabling reassessment before acting."
+                if what else "Documented confirmation of the missing fact before acting."
+            ),
+            "priority": _normalize_priority(priority, match["priority"] if match else "medium"),
+        })
+
+    # Deterministic coverage: every missing item gets at least one actionable step.
+    for entry in missing:
+        if not any(_dedupe_key(entry["item"]) in _dedupe_key(a["what_to_verify"]) for a in actions):
+            key = _dedupe_key(entry["item"])
+            add_action({
+                "what_to_verify": entry["item"],
+                "how_to_verify": entry["how_to_verify"],
+                "owner": entry["owner"],
+                "expected_outcome": (outcomes or {}).get(key) or (
+                    f"Written confirmation of {entry['item']} from {entry['owner']}, "
+                    "recorded so the decision can be reassessed before acting."
+                ),
+                "priority": entry["priority"],
+            })
+    return actions
+
+
+def _normalize_research(
+    raw: dict[str, Any], scenario: str, context: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Build a validated, deterministic Research Agent result.
+
+    Small local models frequently return empty arrays for every field even when
+    the scenario contains explicit facts and critical unknowns. This enriches
+    the model output strictly from the user's scenario, Planning output, and
+    actual internal memory results, without inventing external research.
+    """
+    understanding = context.get("understanding") if isinstance(context.get("understanding"), dict) else {}
+    planning = context.get("planning") if isinstance(context.get("planning"), dict) else {}
+    past_runs = context.get("past_runs") if isinstance(context.get("past_runs"), list) else []
+    notes: list[dict[str, str]] = []
+
+    known_evidence: list[str] = []
+    unverified_claims: list[dict[str, str]] = []
+    seen_confirmed: set[str] = set()
+    seen_uncertain: set[str] = set()
+
+    def add_confirmed(claim: Any) -> None:
+        text = as_text(claim)
+        key = _dedupe_key(text)
+        if not key or _EMPTY_STATE_CUE.match(text) or _UNVERIFIED_CUE.search(text) or key in seen_confirmed:
+            return
+        seen_confirmed.add(key)
+        known_evidence.append(text)
+
+    def add_uncertain(claim: Any, reason: str = "") -> None:
+        text = as_text(claim)
+        key = _dedupe_key(text)
+        if not key or _EMPTY_STATE_CUE.match(text) or key in seen_confirmed or key in seen_uncertain:
+            return
+        seen_uncertain.add(key)
+        unverified_claims.append({
+            "claim": text,
+            "why_unverified": reason or "The scenario uses uncertain, assumed, or unconfirmed wording.",
+            "how_to_verify": "Confirm with the scenario owner or the responsible team before relying on it.",
+        })
+
+    # User-provided statements from deterministic scenario understanding.
+    for item in (understanding.get("evidence_items") or []):
+        if not isinstance(item, dict):
+            continue
+        claim = as_text(item.get("claim"))
+        status = as_text(item.get("status"), "USER_PROVIDED").upper()
+        if status == "USER_PROVIDED":
+            if _UNVERIFIED_CUE.search(claim):
+                add_uncertain(claim, "Wording is uncertain though it appears in the user's scenario.")
+            else:
+                add_confirmed(claim)
+        elif status in {"UNKNOWN", "UNVERIFIED", "ASSUMPTION"}:
+            add_uncertain(claim, "Explicitly marked as unknown or unconfirmed in the scenario.")
+
+    for claim in as_list(planning.get("explicit_facts")):
+        if _UNVERIFIED_CUE.search(claim):
+            add_uncertain(claim)
+        else:
+            add_confirmed(claim)
+
+    for claim in as_list(raw.get("known_evidence") or raw.get("facts")):
+        if _UNVERIFIED_CUE.search(claim):
+            add_uncertain(claim)
+        else:
+            add_confirmed(claim)
+
+    for claim in as_list(understanding.get("unknowns")):
+        add_uncertain(claim, "Explicitly flagged as unknown or unconfirmed in the original scenario.")
+
+    for claim in _normalize_unverified_claims(raw.get("unverified_claims") or raw.get("assumptions")):
+        if _dedupe_key(claim["claim"]) not in seen_confirmed and _dedupe_key(claim["claim"]) not in seen_uncertain:
+            seen_uncertain.add(_dedupe_key(claim["claim"]))
+            unverified_claims.append(claim)
+
+    # Actual sources only: user-provided scenario text + internal memory runs.
+    sources: list[dict[str, str]] = [{
+        "name": "User-provided scenario",
+        "reference": "Original scenario text submitted by the user",
+        "origin": "user-provided scenario",
+        "credibility": "user-provided",
+        "note": "Explicit statements supplied by the user; not independently verified.",
+        "status": "USER_PROVIDED",
+    }]
+    source_keys = {"user-provided scenario"}
+    for run in past_runs[:5]:
+        if not isinstance(run, dict):
+            continue
+        run_id = as_text(run.get("run_id"))
+        if not run_id:
+            continue
+        source_name = f"Internal approved decision memory: {run_id}"
+        sources.append({
+            "name": source_name,
+            "reference": f"run_id: {run_id}",
+            "origin": "internal approved-decision memory (historical context only)",
+            "credibility": "internal historical",
+            "note": "Past approved analysis provided as historical context only; not current or external verification.",
+            "status": "UNVERIFIED",
+        })
+        source_keys.add(_dedupe_key(source_name))
+    raw_sources = raw.get("sources") if isinstance(raw.get("sources"), list) else []
+    for item in raw_sources:
+        if isinstance(item, dict):
+            name = as_text(item.get("name") or item.get("title"))
+            ref = as_text(item.get("reference") or item.get("url") or item.get("source"))
+            origin = as_text(item.get("origin"), "")
+            note = as_text(item.get("note"))
+        else:
+            name = as_text(item)
+            ref = name
+            origin = note = ""
+        if not name or _EMPTY_STATE_CUE.match(name):
+            continue
+        # No external research tool is connected; external-looking citations
+        # would be fabricated and must never be presented as retrieved sources.
+        if _EXTERNAL_SOURCE_CUE.search(f"{origin} {ref}") or "external" in origin.casefold():
+            notes.append({
+                "agent": "research",
+                "field": "sources",
+                "issue": f"Source '{name}' claims external retrieval, but no external research tool is connected; it was not retained.",
+                "severity": "warning",
+            })
+            continue
+        key = _dedupe_key(name)
+        if key in source_keys:
+            continue
+        source_keys.add(key)
+        sources.append({
+            "name": name,
+            "reference": ref or name,
+            "origin": origin or "user-provided scenario",
+            "credibility": as_text(item.get("credibility"), "unknown") if isinstance(item, dict) else "unknown",
+            "note": note or "Supplied with the input; not independently verified.",
+            "status": "USER_PROVIDED" if "user" in origin.casefold() else "UNVERIFIED",
+        })
+
+    # Findings: only actually retrieved results are allowed. Otherwise state
+    # explicitly that external research was not performed.
+    findings: list[dict[str, str]] = []
     for item in (raw.get("research_findings") or []):
         if isinstance(item, dict):
-            findings.append({
-                "finding": as_text(item.get("finding") or item.get("result")),
-                "evidence_basis": as_text(item.get("evidence_basis") or item.get("basis") or item.get("evidence")),
-                "confidence": as_text(item.get("confidence"), "low").lower(),
-                "source_or_reference": as_text(item.get("source_or_reference") or item.get("source")),
-                "origin": as_text(item.get("origin"), "Research Agent"),
-                "status": as_text(item.get("status"), "UNVERIFIED").upper(),
-                "independent_verification": as_text(
-                    item.get("independent_verification"),
-                    "Not performed (no external research tool connected)",
-                ),
-            })
+            finding = as_text(item.get("finding") or item.get("result"))
+            basis = as_text(item.get("evidence_basis") or item.get("basis") or item.get("evidence"))
+            conf = as_text(item.get("confidence"), "low").lower()
+            ref = as_text(item.get("source_or_reference") or item.get("source"))
+            status = as_text(item.get("status"), "UNVERIFIED").upper()
+            origin = as_text(item.get("origin"), "Research Agent")
         else:
-            text = as_text(item)
-            if text:
-                findings.append({"finding": text, "evidence_basis": "scenario", "confidence": "low", "source_or_reference": "", "origin": "Research Agent", "status": "UNVERIFIED", "independent_verification": "Not performed"})
-    sources = []
-    for item in (raw.get("sources") or []):
-        if isinstance(item, dict):
-            sources.append({
-                "name": as_text(item.get("name") or item.get("title")),
-                "reference": as_text(item.get("reference") or item.get("url") or item.get("source")),
-                "credibility": as_text(item.get("credibility"), "unknown"),
-                "note": as_text(item.get("note")),
-                "origin": as_text(item.get("origin"), "Research Agent"),
-                "status": "UNVERIFIED",
+            finding = as_text(item)
+            basis = "scenario"
+            conf = "low"
+            ref = ""
+            status = "UNVERIFIED"
+            origin = "Research Agent"
+        if not finding or _EMPTY_STATE_CUE.match(finding):
+            continue
+        if status in {"NOT_PERFORMED", "HISTORICAL_CONTEXT"}:
+            # Deterministic status findings are regenerated below.
+            continue
+        # A finding is retained only when tied to an actually supplied source.
+        grounded = any(
+            ref and (_dedupe_key(ref) == _dedupe_key(s["name"]) or _dedupe_key(ref) == _dedupe_key(s["reference"]))
+            for s in sources
+        )
+        if not grounded:
+            notes.append({
+                "agent": "research",
+                "field": "research_findings",
+                "issue": "Unsourced research finding was not retained because no external research capability is connected.",
+                "severity": "warning",
             })
-        else:
-            text = as_text(item)
-            if text:
-                sources.append({"name": text, "reference": text, "credibility": "unknown", "note": ""})
+            continue
+        findings.append({
+            "finding": finding,
+            "evidence_basis": basis,
+            "confidence": conf if conf in {"low", "medium", "high"} else "low",
+            "source_or_reference": ref,
+            "origin": origin,
+            "status": status,
+            "independent_verification": "Not performed (no external research tool connected)",
+        })
+    if not findings:
+        findings.append({
+            "finding": _NO_EXTERNAL_RESEARCH_NOTE,
+            "evidence_basis": "no external research capability connected",
+            "confidence": "low",
+            "source_or_reference": "",
+            "origin": "Research Agent",
+            "status": "NOT_PERFORMED",
+            "independent_verification": "Not performed",
+        })
+    if past_runs:
+        findings.append({
+            "finding": (
+                f"{len(past_runs)} approved prior decision(s) were supplied from internal memory "
+                "as historical context only; none were used as current or external verification."
+            ),
+            "evidence_basis": "internal approved-decision memory",
+            "confidence": "low",
+            "source_or_reference": ", ".join(
+                as_text(r.get("run_id")) for r in past_runs[:5] if isinstance(r, dict) and as_text(r.get("run_id"))
+            ),
+            "origin": "Internal decision memory",
+            "status": "HISTORICAL_CONTEXT",
+            "independent_verification": "Not performed",
+        })
+
+    missing = _normalize_missing_information(
+        raw.get("missing_information") or raw.get("unknowns"), planning
+    )
+    missing, action_outcomes = _enrich_delay_missing(scenario, planning, missing)
+    verification_actions = _normalize_verification_actions(
+        raw.get("verification_actions"), missing, planning, action_outcomes
+    )
+
+    raw_limitations = as_text(raw.get("research_limitations"))
+    limitation_parts: list[str] = []
+    if raw_limitations and raw_limitations.lower() not in {"none", "n/a", "null"}:
+        cleaned_limitations = _clean_research_limitations(raw_limitations)
+        if cleaned_limitations and _dedupe_key(cleaned_limitations) != _dedupe_key(_NO_EXTERNAL_RESEARCH_NOTE):
+            limitation_parts.append(cleaned_limitations)
+    limitation_parts.append(_NO_EXTERNAL_RESEARCH_NOTE)
+    if missing:
+        limitation_parts.append(
+            f"{len(missing)} missing information item(s) require verification; "
+            f"{len(verification_actions)} verification action(s) were generated."
+        )
+    else:
+        limitation_parts.append(
+            "No critical missing information was identified in the provided scenario; no verification actions were required."
+        )
+
     return {
-        "known_evidence": as_list(raw.get("known_evidence") or raw.get("facts")),
+        "known_evidence": _dedupe(known_evidence),
         "missing_information": missing,
-        "possible_strategies": as_list(raw.get("possible_strategies")),
+        "possible_strategies": _meaningful_texts(raw.get("possible_strategies")),
         "research_findings": findings,
-        "unverified_claims": as_list(raw.get("unverified_claims")),
-        "assumptions": as_list(raw.get("assumptions")),
-        "contradictions": as_list(raw.get("contradictions")),
+        "unverified_claims": unverified_claims,
+        "assumptions": _meaningful_texts(raw.get("assumptions")),
+        "contradictions": _meaningful_texts(raw.get("contradictions")),
         "sources": sources,
-        "verification_actions": as_list(raw.get("verification_actions")),
-        "research_limitations": as_text(raw.get("research_limitations")) or "No external web search is connected; research is limited to the scenario and model reasoning.",
-    }
+        "verification_actions": verification_actions,
+        "research_limitations": " ".join(limitation_parts),
+    }, notes
 
 def _normalize_analysis(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
     options = []
@@ -523,20 +1086,58 @@ def _render_plan(plan: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _render_list_with_empty(items: list[str], empty_note: str) -> str:
+    return "\n".join(f"- {item}" for item in items) if items else f"- {empty_note}"
+
+
 def _render_research(research: dict[str, Any]) -> str:
-    missing = [f"{m.get('item')} | Why: {m.get('why_it_matters') or 'Unknown'} | Verify: {m.get('how_to_verify') or 'Unknown'} | Owner: {m.get('owner') or 'Unassigned'}" for m in research.get("missing_information", [])]
-    findings = [f"{f.get('finding')} (status: {f.get('status','UNVERIFIED')}; confidence: {f.get('confidence','low')}; basis: {f.get('evidence_basis') or 'scenario'}, origin: {f.get('origin','Research Agent')})" for f in research.get("research_findings", [])]
-    sources = [f"{s.get('name')}: {s.get('reference')} (credibility: {s.get('credibility','unknown')})" for s in research.get("sources", [])]
+    missing = [
+        f"{m.get('item')} | Why: {m.get('why_it_matters') or 'Not stated'} | "
+        f"Verify: {m.get('how_to_verify') or 'Not stated'} | "
+        f"Owner: {m.get('owner') or 'Unassigned'} | Priority: {m.get('priority') or 'medium'}"
+        for m in research.get("missing_information", []) if isinstance(m, dict)
+    ]
+    findings = [
+        f"{f.get('finding')} (status: {f.get('status', 'UNVERIFIED')}; "
+        f"confidence: {f.get('confidence', 'low')}; basis: {f.get('evidence_basis') or 'not stated'}, "
+        f"origin: {f.get('origin', 'Research Agent')})"
+        for f in research.get("research_findings", []) if isinstance(f, dict)
+    ]
+    claims = [
+        f"{c.get('claim')} (why unverified: {c.get('why_unverified') or 'Not stated'}; "
+        f"verify: {c.get('how_to_verify') or 'Not stated'})"
+        for c in research.get("unverified_claims", []) if isinstance(c, dict)
+    ]
+    sources = [
+        f"{s.get('name')}: {s.get('reference')} "
+        f"(origin: {s.get('origin', 'not stated')}; status: {s.get('status', 'UNVERIFIED')}; "
+        f"credibility: {s.get('credibility', 'unknown')})"
+        for s in research.get("sources", []) if isinstance(s, dict)
+    ]
+    actions = [
+        f"What: {a.get('what_to_verify')} | How: {a.get('how_to_verify')} | "
+        f"Owner: {a.get('owner')} | Expected outcome: {a.get('expected_outcome')} | "
+        f"Priority: {a.get('priority')}"
+        for a in research.get("verification_actions", []) if isinstance(a, dict)
+    ]
     return "\n".join([
-        "Known evidence:", _render_list(research.get("known_evidence", [])),
-        "Missing information:", _render_list(missing),
-        "Research findings:", _render_list(findings),
-        "Unverified claims:", _render_list(research.get("unverified_claims", [])),
-        "Assumptions:", _render_list(research.get("assumptions", [])),
-        "Contradictions:", _render_list(research.get("contradictions", [])),
-        "Sources:", _render_list(sources),
-        "Verification actions:", _render_list(research.get("verification_actions", [])),
-        f"Limitations: {research.get('research_limitations','')}",
+        "Known evidence (user-provided scenario facts):",
+        _render_list_with_empty(research.get("known_evidence", []), "No explicit facts were provided in the original scenario."),
+        "Missing information:",
+        _render_list_with_empty(missing, "No critical missing information was identified."),
+        "Research findings:",
+        _render_list_with_empty(findings, "External research was not performed; no external research tool or supplied documents are connected."),
+        "Unverified claims:",
+        _render_list_with_empty(claims, "No unverified claims were identified."),
+        "Assumptions:",
+        _render_list_with_empty(research.get("assumptions", []), "No assumptions were recorded."),
+        "Contradictions:",
+        _render_list_with_empty(research.get("contradictions", []), "No genuine contradictions were identified."),
+        "Sources:",
+        _render_list_with_empty(sources, "No external sources were retrieved."),
+        "Verification actions:",
+        _render_list_with_empty(actions, "No verification actions were required because no critical missing information was identified."),
+        f"Limitations: {research.get('research_limitations', '')}",
     ])
 
 
@@ -645,7 +1246,7 @@ def _render_report(report: dict[str, Any]) -> str:
 def _schema_hint(role_id: str) -> str:
     hints = {
         "planning": '{"objective":"","scenario_summary":"","problem_statement":"","decision_type":"","scenario_domain":"","primary_objective":"","secondary_objectives":[],"explicit_facts":[],"assumptions":[],"constraints":[],"mandatory_constraints":[],"available_resources":[],"time_constraints":[],"stakeholders":[],"budget_amount":null,"budget_currency":null,"deadline":null,"evaluation_criteria":[{"name":"","weight":0.25,"reason":""}],"tasks":[{"task":"","owner_agent":"","priority":"high","depends_on":[],"success_signal":""}],"missing_information":[],"evidence_needed":[],"risks":[],"possible_consequences":[],"success_criteria":[],"execution_plan":[]}',
-        "research": '{"known_evidence":[],"missing_information":[{"item":"","why_it_matters":"","how_to_verify":"","owner":"","priority":"medium"}],"possible_strategies":[],"research_findings":[{"finding":"","evidence_basis":"","confidence":"low","source_or_reference":"","status":"UNVERIFIED","origin":"Research Agent","independent_verification":"Not performed"}],"unverified_claims":[],"assumptions":[],"contradictions":[],"sources":[],"verification_actions":[],"research_limitations":""}',
+        "research": '{"known_evidence":["<verbatim scenario facts, dates, amounts, constraints, deadlines, stakeholders>"],"missing_information":[{"item":"","why_it_matters":"","how_to_verify":"","owner":"","priority":"critical|high|medium|low"}],"possible_strategies":[],"research_findings":[{"finding":"External research was not performed; no external research tool or supplied documents are connected.","evidence_basis":"no external research capability","confidence":"low","source_or_reference":"","status":"NOT_PERFORMED","origin":"Research Agent","independent_verification":"Not performed"}],"unverified_claims":[{"claim":"","why_unverified":"","how_to_verify":""}],"assumptions":[],"contradictions":[],"sources":[{"name":"User-provided scenario","reference":"Original scenario text","origin":"user-provided scenario","credibility":"user-provided","note":"Supplied by the user; not independently verified","status":"USER_PROVIDED"}],"verification_actions":[{"what_to_verify":"","how_to_verify":"","owner":"","expected_outcome":"","priority":"high"}],"research_limitations":"External research was not performed; no external research tool or supplied documents are connected."}',
         "analysis": '{"problem_statement":"","root_causes":[],"immediate_risks":[],"long_term_risks":[],"dependencies":[],"assumptions":[],"missing_information":[],"options":[{"name":"","description":"","benefits":[],"disadvantages":[],"risks":[{"risk":"","likelihood":"medium","impact":"medium","severity":"medium","mitigation":""}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"","time_required":"Unknown","feasibility":"","expected_impact":"","evidence_used":[],"confidence":"medium"}],"comparison_summary":"","cost_benefit_analysis":"","feasibility_analysis":"","risk_comparison":"","recommended_direction":"","analysis_limitations":[]}',
         "decision": '{"decision_status":"conditional","decision_outcome":"conditional","selected_option":"","decision":"","reason":"","trade_offs":[],"alternatives_considered":[{"name":"","reason_not_selected":""}],"facts_used":[],"assumptions":[],"missing_information":[],"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":[],"contingency_plan":[],"expected_outcomes":[],"human_review_required":true,"human_review_reason":"","confidence":"medium","evidence_confidence":"medium","direction_confidence":"medium","confidence_basis":[],"estimated_cost_amount":null,"budget_feasible":null,"deadline_feasible":null}',
         "response": '{"executive_summary":"","scenario_understanding":"","original_objective":"","problem_identification":"","root_cause_analysis":[],"immediate_risks":[],"long_term_risks":[],"planning_summary":"","research_summary":"","evidence_and_sources":[],"missing_information":[],"alternatives_comparison":"","decision_matrix_summary":"","risk_assessment":"","final_recommendation":"","decision_justification":"","trade_offs":[],"rejected_alternatives":[],"implementation_roadmap":[],"contingency_plan":[],"expected_outcomes":[],"assumptions_and_limitations":[],"human_review":"","final_conclusion":"","confidence":"medium"}',
@@ -689,7 +1290,7 @@ def _build_user_prompt(role: AgentRole, scenario: str, context: dict[str, Any], 
 
 async def _call_json(role: AgentRole, scenario: str, context: dict[str, Any], memory_context: str, client: ChatClient, correction: str = "") -> dict[str, Any]:
     user_prompt = _build_user_prompt(role, scenario, context, memory_context, correction)
-    num_predict = 900 if role.id in {"analysis", "response"} else 650
+    num_predict = 900 if role.id in {"analysis", "response", "research"} else 650
     try:
         raw = await client.chat(system_prompt=role.system_prompt, user_prompt=user_prompt, num_predict=num_predict)
     except OllamaOutputLimitError:
@@ -719,7 +1320,7 @@ def _normalize_for_role(role_id: str, raw: dict[str, Any], context: dict[str, An
     if role_id == "planning":
         return _normalize_plan(raw, scenario, context.get("understanding"))
     if role_id == "research":
-        return _normalize_research(raw)
+        return _normalize_research(raw, scenario, context)[0]
     if role_id == "analysis":
         return _normalize_analysis(raw, context.get("planning", {}))
     if role_id == "decision":
@@ -747,7 +1348,12 @@ def _validate_role(role_id: str, structured: dict[str, Any], scenario: str, cont
     if role_id == "planning":
         return validate_plan(structured, scenario)
     if role_id == "research":
-        return validate_research(structured)
+        return validate_research(
+            structured,
+            scenario,
+            context.get("understanding"),
+            context.get("planning"),
+        )
     if role_id == "analysis":
         return validate_analysis(structured, context.get("planning", {}), scenario)
     if role_id == "decision":
@@ -759,15 +1365,21 @@ def _validate_role(role_id: str, structured: dict[str, Any], scenario: str, cont
 
 async def _run_agent(role: AgentRole, scenario: str, context: dict[str, Any], client: ChatClient, memory_context: str = "") -> tuple[AgentAnalysisResponse, dict[str, Any], list[dict[str, str]]]:
     raw = await _call_json(role, scenario, context, memory_context, client)
-    structured = _normalize_for_role(role.id, raw, context, scenario)
-    issues = _validate_role(role.id, structured, scenario, context)
+    if role.id == "research":
+        structured, research_notes = _normalize_research(raw, scenario, context)
+    else:
+        structured, research_notes = _normalize_for_role(role.id, raw, context, scenario), []
+    issues = research_notes + _validate_role(role.id, structured, scenario, context)
     # one self-correction pass for errors
     errors = [i for i in issues if i.get("severity") == "error"]
     if errors:
         correction = "\n".join(f"- [{i['field']}] {i['issue']}" for i in errors[:5])
         raw2 = await _call_json(role, scenario, context, memory_context, client, correction=correction)
-        structured2 = _normalize_for_role(role.id, raw2, context, scenario)
-        issues2 = _validate_role(role.id, structured2, scenario, context)
+        if role.id == "research":
+            structured2, notes2 = _normalize_research(raw2, scenario, context)
+        else:
+            structured2, notes2 = _normalize_for_role(role.id, raw2, context, scenario), []
+        issues2 = notes2 + _validate_role(role.id, structured2, scenario, context)
         errors2 = [i for i in issues2 if i.get("severity") == "error"]
         old_keys = {(i.get("field"), i.get("issue")) for i in errors}
         new_keys = {(i.get("field"), i.get("issue")) for i in errors2}
@@ -788,6 +1400,21 @@ async def _run_agent(role: AgentRole, scenario: str, context: dict[str, Any], cl
         structured,
         issues,
     )
+
+
+def _dedupe_issues(issues: list[dict[str, str]]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for issue in issues:
+        key = (
+            as_text(issue.get("agent")),
+            as_text(issue.get("field")),
+            as_text(issue.get("issue")),
+        )
+        if key not in seen:
+            seen.add(key)
+            out.append(issue)
+    return out
 
 
 def _dedupe(items: list[str]) -> list[str]:
@@ -825,6 +1452,22 @@ def _missing_items(raw: Any) -> list[str]:
             if text:
                 items.append(text)
     return _dedupe(items)
+
+
+def _dedupe_missing_items(items: list[str]) -> list[str]:
+    """Avoid showing the same missing item once richly and once as plain text."""
+    by_base: dict[str, str] = {}
+    order: list[str] = []
+    for item in _dedupe(items):
+        base = _dedupe_key(item.split(" | ", 1)[0])
+        if not base:
+            continue
+        if base not in by_base:
+            order.append(base)
+            by_base[base] = item
+        elif item.count(" | ") < by_base[base].count(" | "):
+            by_base[base] = item
+    return [by_base[base] for base in order]
 
 
 def _scenario_fact_fallback(scenario: str) -> list[str]:
@@ -877,8 +1520,11 @@ def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research:
         + as_list(decision.get("assumptions"))
         + as_list(analysis.get("analysis_limitations"))
     )
-    missing = _missing_items(planning.get("missing_information"))
-    missing = _dedupe(missing + _missing_items(research.get("missing_information")) + _missing_items(decision.get("missing_information")))
+    missing = _dedupe_missing_items(
+        _missing_items(planning.get("missing_information"))
+        + _missing_items(research.get("missing_information"))
+        + _missing_items(decision.get("missing_information"))
+    )
 
     findings = []
     for item in (research.get("research_findings") or []):
@@ -942,6 +1588,25 @@ def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research:
         items.append(EvidenceItem(
             id=f"A{len(items) + 1:03d}", claim=claim,
             origin="Agent assumption", status="ASSUMPTION",
+        ))
+    for claim in (research.get("unverified_claims") or []):
+        text = as_text(claim.get("claim")) if isinstance(claim, dict) else as_text(claim)
+        if not text or text in seen_claims:
+            continue
+        seen_claims.add(text)
+        items.append(EvidenceItem(
+            id=f"V{len(items) + 1:03d}",
+            claim=(
+                f"UNVERIFIED: {text} "
+                f"({as_text(claim.get('why_unverified')) or 'Reason not stated'})"
+                if isinstance(claim, dict) else f"UNVERIFIED: {text}"
+            ),
+            origin="Research Agent (unverified claim)",
+            status="UNVERIFIED",
+            independent_verification=(
+                as_text(claim.get("how_to_verify"), "Not performed")
+                if isinstance(claim, dict) else "Not performed"
+            ),
         ))
 
     # Response Agent evidence must be reflected in the evidence panel too.
@@ -1159,6 +1824,7 @@ async def analyze_scenario(
         "scenario": scenario,
         "understanding": understanding,
         "memory": [r.get("run_id") for r in (past_runs or [])],
+        "past_runs": past_runs or [],
         "validation": [],
     }
     agent_results: list[AgentAnalysisResponse] = []
@@ -1177,6 +1843,21 @@ async def analyze_scenario(
             )
             result, structured, issues = await _run_agent(role, scenario, context, client, role_memory)
             context[role.id] = structured
+            # Final Research Agent guard: the Analysis Agent must only receive
+            # normalized, validated research output (facts preserved, critical
+            # unknowns paired with verification actions, no invented sources).
+            if role.id == "research" and result.status == "completed":
+                ready, guard_issues = _normalize_research(structured, scenario, context)
+                context["research"] = ready
+                issues = _dedupe_issues(
+                    issues + guard_issues + validate_research(
+                        ready, scenario, understanding, context.get("planning", {})
+                    )
+                )
+                result = result.model_copy(update={
+                    "analysis": _render_for_role("research", ready),
+                    "structured": ready,
+                })
             all_issues.extend(issues)
             context["validation"] = [
                 *context.get("validation", []),

@@ -35,17 +35,170 @@ def validate_plan(plan: dict[str, Any], scenario: str) -> list[dict[str, str]]:
     return issues
 
 
-def validate_research(research: dict[str, Any]) -> list[dict[str, str]]:
-    issues = []
+_UNCERTAIN_CLAIM_CUE = re.compile(
+    r"\b(?:might|could|possibly|perhaps|likely|unclear|unknown|not (?:yet )?confirmed|"
+    r"unconfirmed|pending|tbd|to be confirmed|no confirmation|assum(?:e|ed|ption)|"
+    r"suspect(?:ed)?|rumo[u]?r|projected|estimated|expected to|approx(?:imately)?|"
+    r"may\s+(?:miss|delay|slip|be|not|require|cause|lead|result|happen|occur|affect|"
+    r"increase|exceed|provide|arrive|ship|deliver|need|have|take|cost|change|"
+    r"impact|also|cannot))\b",
+    re.IGNORECASE,
+)
+_CONCRETE_FACT_TOKEN = re.compile(
+    r"(?:\b\d{4}-\d{1,2}-\d{1,2}\b|"
+    r"(?:[$₹€£]\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:percent|%|k|million|lakh|crore)\b)|"
+    r"\b\d+\s*-?\s*(?:week|month|day|hour|year)s?\b)",
+    re.IGNORECASE,
+)
+
+
+def _research_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 3}
+
+
+def validate_research(
+    research: dict[str, Any],
+    scenario: str | None = None,
+    understanding: dict[str, Any] | None = None,
+    planning: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    del planning  # Reserved for future cross-stage checks.
+
+    known = as_list(research.get("known_evidence") or research.get("facts"))
+    missing = [m for m in (research.get("missing_information") or []) if isinstance(m, dict)]
+    actions = [a for a in (research.get("verification_actions") or []) if isinstance(a, dict)]
+    sources = [s for s in (research.get("sources") or []) if isinstance(s, dict)]
+    findings = [f for f in (research.get("research_findings") or []) if isinstance(f, dict)]
+
     # Must separate known vs missing/assumptions
-    if not as_list(research.get("known_evidence")) and not as_list(research.get("facts")):
+    if not known:
         issues.append({"agent": "research", "field": "known_evidence", "issue": "No known evidence/facts were listed.", "severity": "warning"})
-    if not as_list(research.get("missing_information")) and not as_list(research.get("unknowns")):
+    if not missing and not as_list(research.get("unknowns")):
         issues.append({"agent": "research", "field": "missing_information", "issue": "Missing information was not identified.", "severity": "warning"})
-    # No fake live research claims
+
+    # Preserve explicit scenario facts (especially dates, amounts and constraints).
+    known_blob = "\n".join(known).casefold()
+    scenario_statements = [
+        as_text(item.get("claim")) if isinstance(item, dict) else as_text(item)
+        for item in ((understanding or {}).get("evidence_items") or [])
+    ]
+    scenario_statements = [
+        s for s in scenario_statements
+        if s and as_text((understanding or {}).get("original_input") or "") and s.casefold() in (understanding or {}).get("original_input", "").casefold()
+    ]
+    lost = [s for s in scenario_statements if s.casefold() not in known_blob]
+    if lost:
+        issues.append({
+            "agent": "research",
+            "field": "known_evidence",
+            "issue": f"Original scenario facts were not preserved in known_evidence: {'; '.join(lost[:3])}",
+            "severity": "warning",
+        })
+    concrete_tokens = set(_CONCRETE_FACT_TOKEN.findall(scenario or ""))
+    missing_tokens = sorted(t for t in concrete_tokens if t.casefold() not in known_blob)
+    if missing_tokens:
+        issues.append({
+            "agent": "research",
+            "field": "known_evidence",
+            "issue": f"Concrete dates, amounts or quantities from the scenario are missing from known_evidence: {', '.join(missing_tokens[:5])}",
+            "severity": "warning",
+        })
+
+    # Never classify assumptions or unverified claims as confirmed evidence.
+    uncertain_known = [item for item in known if _UNCERTAIN_CLAIM_CUE.search(item)]
+    if uncertain_known:
+        issues.append({
+            "agent": "research",
+            "field": "known_evidence",
+            "issue": f"Potentially unverified claims must not be listed as known evidence: {'; '.join(uncertain_known[:2])}",
+            "severity": "warning",
+        })
+
+    # Every critical/high missing item must have a practical verification action.
+    action_words = [_research_words(" ".join(as_text(a.get(k)) for k in ("what_to_verify", "how_to_verify"))) for a in actions]
+    uncovered = []
+    for entry in missing:
+        priority = as_text(entry.get("priority"), "medium").lower()
+        if priority not in {"critical", "high"}:
+            continue
+        words = _research_words(as_text(entry.get("item")))
+        if not any(words & aw for aw in action_words):
+            uncovered.append(as_text(entry.get("item")))
+    if uncovered:
+        issues.append({
+            "agent": "research",
+            "field": "verification_actions",
+            "issue": f"Critical/high missing information lacks verification actions: {'; '.join(uncovered[:3])}",
+            "severity": "warning",
+        })
+
+    required_action_fields = ("what_to_verify", "how_to_verify", "owner", "expected_outcome")
+    incomplete_actions = [
+        as_text(a.get("what_to_verify"), "unnamed")
+        for a in actions
+        if any(not as_text(a.get(field)) for field in required_action_fields)
+    ]
+    if incomplete_actions:
+        issues.append({
+            "agent": "research",
+            "field": "verification_actions",
+            "issue": f"Verification actions must state what, how, owner and expected outcome: {'; '.join(incomplete_actions[:3])}",
+            "severity": "warning",
+        })
+
+    incomplete_missing = [
+        as_text(m.get("item"), "unnamed")
+        for m in missing
+        if any(not as_text(m.get(field)) for field in ("why_it_matters", "how_to_verify", "owner", "priority"))
+    ]
+    if incomplete_missing:
+        issues.append({
+            "agent": "research",
+            "field": "missing_information",
+            "issue": f"Missing information items must state why it matters, how to verify, owner and priority: {'; '.join(incomplete_missing[:3])}",
+            "severity": "warning",
+        })
+
+    # No fabricated external research or citations.
     text = str(research).lower()
-    if _contains_any(text, ["i searched", "i browsed", "i found online", "according to website", "live search"]) and not as_list(research.get("sources")):
-        issues.append({"agent": "research", "field": "sources", "issue": "Research claims external lookup but provides no sources; mark as unverified or provide sources.", "severity": "error"})
+    external_claim_cues = (
+        "i searched", "i browsed", "i found online", "according to website",
+        "according to report", "live search", "web search results",
+        "external research was performed", "external sources retrieved",
+        "https://", "www.",
+    )
+    external_sources = [
+        s for s in sources
+        if "external" in as_text(s.get("origin")).lower()
+        or _contains_any(f"{as_text(s.get('name'))} {as_text(s.get('reference'))}", ["https://", "www."])
+    ]
+    if _contains_any(text, list(external_claim_cues)) and not external_sources:
+        issues.append({
+            "agent": "research",
+            "field": "sources",
+            "issue": "Research claims external lookup but no external source was retrieved; mark as unverified or state that external research was not performed.",
+            "severity": "error",
+        })
+    for finding in findings:
+        if finding.get("status") in {"NOT_PERFORMED", "HISTORICAL_CONTEXT"}:
+            continue
+        if _contains_any(str(finding), ["https://", "www.", "according to report", "web search"]) and not external_sources:
+            issues.append({
+                "agent": "research",
+                "field": "research_findings",
+                "issue": "Research finding cites an external source that was not retrieved.",
+                "severity": "error",
+            })
+            break
+
+    if not as_text(research.get("research_limitations")) and not external_sources:
+        issues.append({
+            "agent": "research",
+            "field": "research_limitations",
+            "issue": "State explicitly that external research was not performed.",
+            "severity": "warning",
+        })
     return issues
 
 

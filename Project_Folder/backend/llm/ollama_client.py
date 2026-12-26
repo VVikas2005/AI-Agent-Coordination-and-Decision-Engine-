@@ -30,7 +30,7 @@ class OllamaClient:
         ).rstrip("/")
         self.model = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
         try:
-            configured_timeout = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
+            configured_timeout = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "300"))
         except ValueError:
             configured_timeout = 120
         self.timeout_seconds = max(5, min(600, configured_timeout))

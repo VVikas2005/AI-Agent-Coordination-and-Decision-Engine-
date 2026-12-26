@@ -13,15 +13,20 @@ services:
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      # Fill in your MongoDB Atlas connection string in the Render dashboard.
+      - key: APP_ENV
+        value: production
+      # MongoDB Atlas connection string (mongodb+srv://...). Set in Render dashboard.
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DATABASE
         value: ai_decision_engine
       - key: MONGO_TIMEOUT_MS
         value: "10000"
-      # URL of a reachable Ollama server (e.g. Ollama Cloud or your own host).
+      # Cloud-reachable Ollama endpoint (e.g. Ollama Cloud, GPU server, or Cloudflare Tunnel).
       - key: OLLAMA_BASE_URL
+        sync: false
+      # Optional bearer token for Ollama Cloud or an authenticating reverse proxy.
+      - key: OLLAMA_API_KEY
         sync: false
       - key: OLLAMA_MODEL
         value: qwen2.5:1.5b

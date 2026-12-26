@@ -111,7 +111,7 @@ async def enhance_scenario_route(
     except OllamaUnavailable as error:
         raise HTTPException(
             status_code=503,
-            detail=(
+            detail=str(error) or (
                 f"Ollama is unavailable at {ollama_client.base_url}. "
                 "Start Ollama and try again."
             ),
@@ -190,7 +190,7 @@ async def analyze_scenario_route(
     except OllamaUnavailable as error:
         raise HTTPException(
             status_code=503,
-            detail=(
+            detail=str(error) or (
                 f"Ollama is unavailable at {ollama_client.base_url}. "
                 "Start Ollama and try again."
             ),

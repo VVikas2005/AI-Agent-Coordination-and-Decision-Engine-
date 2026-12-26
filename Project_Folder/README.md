@@ -15,6 +15,14 @@ configured model. The default model is `qwen2.5:1.5b`; install it with
 `ollama pull qwen2.5:1.5b` if it is not already available. MongoDB runs as a
 local service on `mongodb://127.0.0.1:27017` by default.
 
+This workflow also uses `qwen3:8b` for the Research Agent and
+`deepseek-r1:8b` for the Analysis Agent:
+
+```powershell
+ollama pull qwen3:8b
+ollama pull deepseek-r1:8b
+```
+
 From `Project_Folder/`, start MongoDB and configure the backend environment:
 
 ```powershell

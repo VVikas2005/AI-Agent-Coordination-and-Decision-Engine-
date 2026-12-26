@@ -1454,6 +1454,7 @@ async def analyze_scenario(
     scenario: str,
     client: ChatClient,
     past_runs: list[dict] | None = None,
+    role_clients: dict[str, ChatClient] | None = None,
 ) -> ScenarioAnalysisResponse:
     memory_context = _format_memory(past_runs or [])
     understanding = build_scenario_understanding(scenario)
@@ -1477,7 +1478,8 @@ async def analyze_scenario(
                 understanding.get("scenario_id", ""),
                 understanding.get("execution_id", ""),
             )
-            result, structured, issues = await _run_agent(role, scenario, context, client, role_memory)
+            role_client = (role_clients or {}).get(role.id, client)
+            result, structured, issues = await _run_agent(role, scenario, context, role_client, role_memory)
             context[role.id] = structured
             all_issues.extend(issues)
             context["validation"] = [

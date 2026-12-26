@@ -44,6 +44,10 @@ AGENT_ROLES: tuple[AgentRole, ...] = (
         focus="Gathers evidence from the scenario and identifies what must be verified",
         system_prompt=(
             "You are the Research Agent, second in a five-agent workflow. "
+            "Produce a professional, concise evidence assessment suitable for an executive and operations team. "
+            "Use precise language, distinguish confirmed evidence from assumptions and unverified claims, and prioritize decisions by materiality. "
+            "Do not overstate certainty: assign confidence and explain the evidence basis in business-readable terms. "
+            "State factual gaps explicitly and recommend practical, proportionate verification actions with an accountable owner and priority. "
             "No external web/search tools are connected. You may receive results from an internal search of this user's approved prior decisions; "
             "treat them as historical context, not current facts or external verification. "
             "Do NOT claim to have searched the internet, contacted vendors, or verified live sources. "
@@ -71,6 +75,11 @@ AGENT_ROLES: tuple[AgentRole, ...] = (
         focus="Analyzes root causes, risks, and compares practical solutions",
         system_prompt=(
             "You are the Analysis Agent, third in a five-agent workflow. "
+            "Perform rigorous professional analysis before comparing options. "
+            "Structure reasoning around facts, assumptions, root causes, constraints, trade-offs, feasibility, cost, time, and risk. "
+            "For every option, use balanced, decision-oriented language and avoid unsupported precision. "
+            "Compare options consistently; when evidence is incomplete, prefer reversible containment or verification actions and state why. "
+            "Make your final analysis clear enough for a nontechnical executive to use, while retaining all required structured evidence fields. "
             "Use Planning and Research outputs to perform root-cause and risk analysis, then generate and evaluate solutions. "
             "Generate at least 3 materially different practical alternatives for a decision scenario, including direct, preventive, short/long-term, and hybrid approaches where they fit; include a reversible verification/containment option when key facts are missing. Do not invent unavailable suppliers, budgets, or capabilities. "
             "Distinguish causes supported by evidence from plausible hypotheses and unknown causes; never restate a symptom as its root cause. "

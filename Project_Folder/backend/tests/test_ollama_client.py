@@ -14,6 +14,15 @@ from backend.llm.ollama_client import (
 )
 
 
+def test_explicit_model_overrides_environment_model(monkeypatch) -> None:
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5:1.5b")
+
+    with patch("backend.llm.ollama_client.ChatOllama", return_value=SimpleNamespace()):
+        client = OllamaClient(model="deepseek-r1:8b")
+
+    assert client.model == "deepseek-r1:8b"
+
+
 @pytest.fixture
 def client_and_model(monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434/")

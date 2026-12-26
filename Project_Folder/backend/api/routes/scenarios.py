@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 ollama_client = OllamaClient()
+research_ollama_client = OllamaClient(model="qwen3:8b")
+analysis_ollama_client = OllamaClient(model="deepseek-r1:8b")
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
@@ -190,6 +192,10 @@ async def analyze_scenario_route(
             request.scenario,
             ollama_client,
             past_runs=relevant_runs,
+            role_clients={
+                "research": research_ollama_client,
+                "analysis": analysis_ollama_client,
+            },
         )
     except OllamaUnavailable as error:
         raise HTTPException(

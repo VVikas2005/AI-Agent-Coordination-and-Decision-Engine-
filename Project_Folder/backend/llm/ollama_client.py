@@ -24,11 +24,11 @@ class OllamaOutputLimitError(OllamaResponseError):
 
 
 class OllamaClient:
-    def __init__(self) -> None:
+    def __init__(self, model: str | None = None) -> None:
         self.base_url = os.getenv(
             "OLLAMA_BASE_URL", "http://127.0.0.1:11434"
         ).rstrip("/")
-        self.model = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
+        self.model = model or os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
         try:
             configured_timeout = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))
         except ValueError:

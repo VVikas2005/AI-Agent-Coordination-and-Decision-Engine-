@@ -11,6 +11,15 @@ accounts, administrator review, and long-term memory are stored in MongoDB.
 From `Project_Folder/`, make sure MongoDB and Ollama are running and the
 configured model is available. The default is `qwen2.5:1.5b`; install it with
 `ollama pull qwen2.5:1.5b` if needed.
+The specialized model setup also requires:
+
+```powershell
+ollama pull qwen3:8b
+ollama pull deepseek-r1:8b
+```
+
+The Research Agent uses `qwen3:8b`, the Analysis Agent uses `deepseek-r1:8b`,
+and the remaining agents use `OLLAMA_MODEL` (default `qwen2.5:1.5b`).
 
 Set `MONGODB_URI` (default `mongodb://127.0.0.1:27017`) and
 `MONGODB_DATABASE` (default `ai_decision_engine`). On first startup, the API

@@ -46,6 +46,40 @@ class FakeChatClient:
         return "{}"
 
 
+def test_role_clients_route_research_and_analysis_to_specialized_models() -> None:
+    default_client = FakeChatClient()
+    default_client.model = "qwen2.5:1.5b"
+    research_client = FakeChatClient()
+    research_client.model = "qwen3:8b"
+    analysis_client = FakeChatClient()
+    analysis_client.model = "deepseek-r1:8b"
+
+    asyncio.run(
+        analyze_scenario(
+            "A supplier may miss next month's deliveries.",
+            default_client,
+            role_clients={
+                "research": research_client,
+                "analysis": analysis_client,
+            },
+        )
+    )
+
+    assert len(research_client.calls) == 1
+    assert "Research Agent" in research_client.calls[0][0]
+    assert len(analysis_client.calls) >= 1
+    assert "Analysis Agent" in analysis_client.calls[0][0]
+
+
+def test_specialized_prompts_require_professional_evidence_and_analysis() -> None:
+    roles = {role.id: role for role in AGENT_ROLES}
+
+    assert "professional" in roles["research"].system_prompt.casefold()
+    assert "confirmed evidence" in roles["research"].system_prompt.casefold()
+    assert "professional analysis" in roles["analysis"].system_prompt.casefold()
+    assert "trade-offs" in roles["analysis"].system_prompt.casefold()
+
+
 def test_scenario_coordinates_agents_and_passes_context() -> None:
     client = FakeChatClient()
     scenario = "A supplier may miss next month's deliveries."

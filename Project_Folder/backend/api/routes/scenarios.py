@@ -28,6 +28,7 @@ from backend.llm.ollama_client import (
 )
 from backend.quality import combine_quality
 from backend.tools.registry import call_tool, select_tools
+from backend.tools.selector import select_and_run
 from backend.workflow.scenario_analysis import analyze_scenario
 from backend.workflow.scenario_enhancement import enhance_scenario_text
 from db.mongo import StorageError
@@ -180,6 +181,13 @@ async def analyze_scenario_route(
                 tool_result.tool_name,
                 tool_result.error,
             )
+
+    for order_result in await run_in_threadpool(select_and_run, request.scenario):
+        logger.info(
+            "Selected tool ran: tool=%s success=%s",
+            order_result.tool_name,
+            order_result.success,
+        )
 
     try:
         analysis = await analyze_scenario(

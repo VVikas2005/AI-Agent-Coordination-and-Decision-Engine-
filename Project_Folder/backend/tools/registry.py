@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from backend.tools.budget import check_budget
 from backend.tools.deadline import check_deadline
+from backend.tools.knowledge import search_knowledge_base
 from backend.tools.notifications import send_notification
 from backend.tools.orders import get_order_status
 from backend.tools.score_options import score_options
@@ -64,6 +65,12 @@ _SPECS = (
         description="Check whether work taking some days finishes by a deadline.",
         allowed_agents=frozenset({"analysis"}),
         func=check_deadline,
+    ),
+    ToolSpec(
+        name="search_knowledge_base",
+        description="Search SAMPLE policy notes. Not real company policy.",
+        allowed_agents=frozenset({"analysis"}),
+        func=search_knowledge_base,
     ),
     ToolSpec(
         name="send_notification",
@@ -174,6 +181,25 @@ def call_tool(agent_id: str, name: str, **kwargs: Any) -> ToolCallResult:
         if set(kwargs) != {"recipient", "message"}:
             return _failure(name, agent_id, "Invalid tool arguments.", started)
         outcome = send_notification(**kwargs)
+        if not outcome["success"]:
+            return _failure(name, agent_id, outcome["error"], started)
+        duration_ms = _duration_ms(started)
+        logger.info(
+            "Agent tool completed: agent=%s tool=%s duration_ms=%d",
+            agent_id,
+            name,
+            duration_ms,
+        )
+        return ToolCallResult(
+            tool_name=name,
+            success=True,
+            data=outcome["data"],
+            duration_ms=duration_ms,
+        )
+    if name == "search_knowledge_base":
+        if set(kwargs) != {"query"}:
+            return _failure(name, agent_id, "Invalid tool arguments.", started)
+        outcome = search_knowledge_base(**kwargs)
         if not outcome["success"]:
             return _failure(name, agent_id, outcome["error"], started)
         duration_ms = _duration_ms(started)

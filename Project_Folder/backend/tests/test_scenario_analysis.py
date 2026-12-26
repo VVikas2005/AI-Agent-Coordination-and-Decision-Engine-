@@ -5,14 +5,16 @@ import pytest
 from pydantic import ValidationError
 
 from backend.agents.roles import AGENT_ROLES
-from backend.api.schemas.scenarios import ScenarioAnalysisRequest
+from backend.api.schemas.scenarios import AgentAnalysisResponse, ScenarioAnalysisRequest
 from backend.llm.ollama_client import OllamaClient, OllamaOutputLimitError
 from backend.workflow.context import build_scenario_understanding
 from backend.workflow.json_utils import extract_json_object
 from backend.workflow.scenario_analysis import (
     _missing_information_requires_review,
     _normalize_decision,
+    _normalize_plan,
     _normalize_report,
+    _normalize_research,
     _review_assessment,
     analyze_scenario,
 )
@@ -36,9 +38,9 @@ class FakeChatClient:
         if "Research Agent" in system_prompt:
             return '{"known_evidence":["Supplier may miss next month deliveries."],"missing_information":[{"item":"Confirmed ETA","why_it_matters":"Changes urgency","how_to_verify":"Ask supplier","owner":"Procurement"}],"research_findings":[],"unverified_claims":[],"assumptions":[],"contradictions":[],"sources":[],"verification_actions":["Email supplier for ETA"],"research_limitations":"No external web search connected; scenario-only."}'
         if "Analysis Agent" in system_prompt:
-            return '{"options":[{"name":"Confirm ETA and stock","description":"Verify facts first","benefits":["Low risk"],"disadvantages":["Takes time"],"risks":[{"risk":"Delay persists","likelihood":"medium","impact":"medium","severity":"medium","mitigation":"Prepare backup"}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No cost stated","time_required":"1-2 days","feasibility":"High","evidence_used":["Scenario"],"confidence":"high"},{"name":"Switch supplier now","description":"Use alternate supplier","benefits":["Faster if available"],"disadvantages":["Unknown cost/availability"],"risks":[{"risk":"Higher cost","likelihood":"medium","impact":"high","severity":"high","mitigation":"Get quote first"}],"prerequisites":["Alternate supplier available"],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No quote","time_required":"Unknown","feasibility":"Conditional","evidence_used":["Scenario"],"confidence":"low"}],"comparison_summary":"Verifying facts is safer first.","cost_benefit_analysis":"No costs known.","feasibility_analysis":"Switch is conditional.","risk_comparison":"Switch has higher unknown risk.","recommended_direction":"Verify first.","analysis_limitations":["Costs unknown"]}'
+            return '{"options":[{"name":"Confirm ETA and stock","description":"Verify facts first","benefits":["Low risk"],"disadvantages":["Takes time"],"risks":[{"risk":"Delay persists","likelihood":"medium","impact":"medium","severity":"medium","mitigation":"Prepare backup"}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No cost stated","time_required":"1-2 days","feasibility":"High","evidence_used":["Scenario"],"confidence":"high"},{"name":"Switch supplier now","description":"Use alternate supplier","benefits":["Faster if available"],"disadvantages":["Unknown cost/availability"],"risks":[{"risk":"Higher cost","likelihood":"medium","impact":"high","severity":"high","mitigation":"Get quote first"}],"prerequisites":["Alternate supplier available"],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No quote","time_required":"Unknown","feasibility":"Conditional","evidence_used":["Scenario"],"confidence":"low"},{"name":"Prepare a staged backup","description":"Verify facts while preparing a reversible contingency","benefits":["Preserves options"],"disadvantages":["Requires coordination"],"risks":[{"risk":"Preparation uses staff time","likelihood":"low","impact":"low","severity":"low","mitigation":"Assign an owner"}],"prerequisites":[],"dependencies":[],"estimated_cost":"Unknown","cost_basis":"No cost stated","time_required":"Unknown","feasibility":"Conditional","evidence_used":["Scenario"],"confidence":"medium"}],"comparison_summary":"Verifying facts is safer first.","cost_benefit_analysis":"No costs known.","feasibility_analysis":"Switch is conditional.","risk_comparison":"Switch has higher unknown risk.","recommended_direction":"Verify first.","analysis_limitations":["Costs unknown"]}'
         if "Decision Agent" in system_prompt:
-            return '{"decision_outcome":"conditional","selected_option":"Confirm ETA and stock","decision":"Confirm supplier ETA and current stock before committing to a backup supplier.","reason":"Key facts are missing.","alternatives_considered":[{"name":"Switch supplier now","reason_not_selected":"Availability and cost are unknown."}],"facts_used":["Supplier may miss next month deliveries."],"assumptions":["A short delay is possible."],"missing_information":["Confirmed ETA","Current stock"],"risks":["Stockout if delay is long"],"mitigations":["Prepare backup quote"],"decision_triggers":["If ETA slips beyond next month, request backup quote."],"next_steps":["Contact supplier for confirmed ETA.","Check stock against demand."],"contingency_plan":["If shortage confirmed, request backup supplier quote."],"human_review_required":true,"human_review_reason":"Critical ETA and stock information is missing.","confidence":"medium","estimated_cost_amount":null,"budget_feasible":null,"deadline_feasible":null}'
+            return '{"decision_outcome":"conditional","selected_option":"Confirm ETA and stock","decision":"Confirm supplier ETA and current stock before committing to a backup supplier.","reason":"Key facts are missing.","alternatives_considered":[{"name":"Switch supplier now","reason_not_selected":"Availability and cost are unknown."},{"name":"Prepare a staged backup","reason_not_selected":"Prepare only if verification indicates a likely shortage."}],"facts_used":["Supplier may miss next month deliveries."],"assumptions":["A short delay is possible."],"missing_information":["Confirmed ETA","Current stock"],"risks":["Stockout if delay is long"],"mitigations":["Prepare backup quote"],"decision_triggers":["If ETA slips beyond next month, request backup quote."],"next_steps":["Contact supplier for confirmed ETA.","Check stock against demand."],"contingency_plan":["If shortage confirmed, request backup supplier quote."],"human_review_required":true,"human_review_reason":"Critical ETA and stock information is missing.","confidence":"medium","estimated_cost_amount":null,"budget_feasible":null,"deadline_feasible":null}'
         if "Response Generation Agent" in system_prompt:
             return '{"executive_summary":"Verify supplier ETA and stock before spending.","original_objective":"Handle the supplier delay.","planning_summary":"Planning framed the decision and missing facts.","research_summary":"Research identified missing ETA/stock evidence.","evidence_and_sources":["Scenario only; no external sources connected."],"missing_information":["Confirmed ETA","Current stock"],"alternatives_comparison":"Verifying facts first is lower risk than switching immediately.","decision_matrix_summary":"Verification option scored highest on feasibility/risk.","risk_assessment":"Switching now has unknown cost/availability risk.","final_recommendation":"Confirm supplier ETA and current stock before committing to a backup supplier.","decision_justification":"Critical facts are missing.","rejected_alternatives":["Switch supplier now: cost and availability unknown."],"implementation_roadmap":["Contact supplier for ETA.","Check stock against demand."],"contingency_plan":["If shortage confirmed, request backup quote."],"assumptions_and_limitations":["No external research was performed.","Cost unknown."],"human_review":"YES - Critical ETA and stock information is missing.","final_conclusion":"Verify first, then act on confirmed shortage.","confidence":"medium"}'
         return "{}"
@@ -69,7 +71,10 @@ def test_scenario_coordinates_agents_and_passes_context() -> None:
 
     planning_prompt = next(call[1] for call in client.calls if call[0].startswith("You are the Planning Agent"))
     assert "Prior agent outputs:" not in planning_prompt
-    assert result.report["final_recommendation"].startswith("Confirm supplier ETA")
+    assert "Confirm supplier ETA" in result.report["final_recommendation"]
+    assert result.report["final_recommendation"].startswith(
+        "Conditional pending human review:"
+    )
     assert result.decision_outcome == "conditional"
     assert result.requires_approval is True
 
@@ -184,11 +189,38 @@ def test_validation_checks_cost_amount_alternatives_and_risk_assessment() -> Non
             "risk_assessment": "Low risk",
             "assumptions_and_limitations": ["None"],
             "human_review": "NO",
+            "implementation_roadmap": ["Confirm the budget with the finance owner and record the approved limit."],
             "final_recommendation": "Pick Option B",
         },
         {"decision_outcome": "final"},
     )
     assert report_issues == []
+
+
+def test_validation_rejects_uncompared_options_and_generic_roadmaps() -> None:
+    decision_issues = validate_decision(
+        {
+            "selected_option": "Option A",
+            "decision": "Use Option A.",
+            "alternatives_considered": [{"name": "Option B", "reason_not_selected": "Less feasible."}],
+            "next_steps": ["Review the report."],
+        },
+        {},
+        {"options": [{"name": "Option A"}, {"name": "Option B"}, {"name": "Option C"}]},
+    )
+    report_issues = validate_report(
+        {
+            "final_recommendation": "Use Option A.",
+            "implementation_roadmap": ["Improve efficiency."],
+            "human_review": "NO",
+        },
+        {"selected_option": "Option A", "decision": "Use Option A.", "human_review_required": True},
+    )
+
+    assert any(issue["field"] == "alternatives_considered" and issue["severity"] == "error" for issue in decision_issues)
+    assert any(issue["field"] == "next_steps" and issue["severity"] == "error" for issue in decision_issues)
+    assert any(issue["field"] == "implementation_roadmap" and issue["severity"] == "error" for issue in report_issues)
+    assert any(issue["field"] == "human_review" and issue["severity"] == "error" for issue in report_issues)
 
 
 def test_conditional_report_accepts_verified_wording() -> None:
@@ -259,6 +291,219 @@ def test_critical_missing_information_still_requires_review_for_qualified_advice
 
     assert requires_review is True
     assert reason and reason.startswith("Critical information")
+
+
+def test_research_never_promotes_model_claims_or_citations_to_verified_evidence() -> None:
+    scenario = "Quarterly sales declined while marketing spend remained constant."
+    understanding = build_scenario_understanding(scenario)
+    research = _normalize_research(
+        {
+            "known_evidence": ["Revenue fell 40% because of a competitor campaign."],
+            "sources": [{"name": "Invented report", "reference": "https://invalid.test"}],
+            "research_findings": [{
+                "finding": "A competitor caused the decline.",
+                "status": "VERIFIED",
+                "source_or_reference": "https://invalid.test",
+            }],
+        },
+        {"understanding": understanding},
+    )
+
+    assert research["known_evidence"] == [scenario]
+    assert research["sources"] == []
+    assert research["research_findings"][0]["status"] == "UNVERIFIED"
+    assert research["research_findings"][0]["source_or_reference"] == ""
+
+
+def test_missing_information_is_deduplicated_and_keeps_verification_details() -> None:
+    normalized = _normalize_research({
+        "missing_information": [
+            {
+                "item": "Current stock",
+                "why_it_matters": "Determines whether a shortfall is imminent.",
+                "how_to_verify": "Reconcile the inventory system with the latest physical count.",
+                "owner": "Inventory control",
+                "priority": "medium",
+            },
+            {
+                "item": "current stock!",
+                "why_it_matters": "Changes the required replenishment.",
+                "owner": "Warehouse manager",
+                "priority": "critical",
+            },
+        ]
+    })
+
+    assert len(normalized["missing_information"]) == 1
+    missing = normalized["missing_information"][0]
+    assert missing["priority"] == "critical"
+    assert missing["how_to_verify"].startswith("Reconcile")
+    assert missing["owner"] == "Inventory control"
+
+
+def test_decision_carries_only_supported_facts_and_upstream_information() -> None:
+    fact = "The current inventory count is not confirmed."
+    decision = _normalize_decision(
+        {
+            "decision_outcome": "conditional",
+            "selected_option": "Verify inventory",
+            "decision": "Verify inventory before placing an order.",
+            "facts_used": ["The company has 40 warehouses."],
+        },
+        {
+            "planning": {
+                "explicit_facts": [fact],
+                "missing_information": ["Current inventory count"],
+                "assumptions": ["The item is in active use."],
+            },
+            "research": {
+                "known_evidence": [fact],
+                "missing_information": [{
+                    "item": "Current inventory count",
+                    "why_it_matters": "Avoids over- or under-ordering.",
+                    "how_to_verify": "Reconcile the inventory ledger.",
+                    "owner": "Inventory control",
+                    "priority": "high",
+                }],
+            },
+        },
+    )
+
+    assert decision["facts_used"] == [fact]
+    assert len(decision["missing_information"]) == 1
+    assert "owner: Inventory control" in decision["missing_information"][0]
+    assert "The company has 40 warehouses." not in decision["facts_used"]
+
+
+def test_planning_criteria_are_scenario_specific_and_budget_is_input_grounded() -> None:
+    finance = _normalize_plan(
+        {},
+        "Budget ceiling is USD 50k; choose a solution before next month.",
+        build_scenario_understanding(
+            "Budget ceiling is USD 50k; choose a solution before next month."
+        ),
+    )
+    compliance = _normalize_plan(
+        {},
+        "A data-handling process must meet privacy regulations.",
+        build_scenario_understanding(
+            "A data-handling process must meet privacy regulations."
+        ),
+    )
+    invented_budget = _normalize_plan(
+        {"budget_amount": 50000},
+        "A team needs to improve customer retention.",
+        build_scenario_understanding("A team needs to improve customer retention."),
+    )
+
+    assert finance["budget_amount"] == 50000
+    assert finance["budget_currency"] == "USD"
+    assert "Financial sustainability" in {c["name"] for c in finance["evaluation_criteria"]}
+    assert "Compliance and duty of care" in {c["name"] for c in compliance["evaluation_criteria"]}
+    assert {c["name"] for c in finance["evaluation_criteria"]} != {
+        c["name"] for c in compliance["evaluation_criteria"]
+    }
+    assert invented_budget["budget_amount"] is None
+
+
+def test_selected_material_risk_cannot_be_published_as_ready(monkeypatch) -> None:
+    scenario = "A production release can disrupt active customer transactions."
+    options = [
+        {
+            "name": "Deploy the workaround",
+            "risks": [{
+                "risk": "Transactions may fail during deployment",
+                "likelihood": "medium",
+                "impact": "high",
+                "severity": "high",
+                "mitigation": "Run a staged deployment with rollback monitoring.",
+            }],
+        },
+        {"name": "Delay release", "risks": [{"risk": "Delay", "severity": "low", "impact": "low", "mitigation": "Notify owners"}]},
+        {"name": "Roll back", "risks": [{"risk": "Rollback effort", "severity": "low", "impact": "low", "mitigation": "Use the tested rollback procedure"}]},
+    ]
+    stage_data = {
+        "planning": {
+            "objective": "Maintain transaction reliability.",
+            "explicit_facts": [scenario],
+            "constraints": [],
+            "mandatory_constraints": [],
+            "evaluation_criteria": [{"name": "Reliability", "weight": 1}],
+        },
+        "research": {
+            "known_evidence": [scenario],
+            "missing_information": [],
+            "research_findings": [],
+            "sources": [],
+            "contradictions": [],
+            "assumptions": [],
+            "research_limitations": "No external research connected.",
+        },
+        "analysis": {
+            "options": options,
+            "decision_matrix": {"rows": []},
+            "root_causes": [],
+        },
+        "decision": {
+            "decision_outcome": "final",
+            "decision_status": "ready_for_implementation",
+            "selected_option": "Deploy the workaround",
+            "decision": "Deploy the workaround.",
+            "reason": "It addresses the release issue.",
+            "alternatives_considered": [
+                {"name": "Delay release", "reason_not_selected": "Does not address current impact."},
+                {"name": "Roll back", "reason_not_selected": "Use only if staged deployment fails."},
+            ],
+            "facts_used": [scenario],
+            "assumptions": [],
+            "missing_information": [],
+            "risks": [],
+            "mitigations": [],
+            "next_steps": ["Run a staged deployment and monitor transaction success."],
+            "contingency_plan": ["Roll back if transaction failures increase."],
+            "human_review_required": False,
+            "human_review_reason": "None",
+            "confidence": "high",
+        },
+        "response": {
+            "executive_summary": "A release option is available.",
+            "original_objective": "Maintain transaction reliability.",
+            "risk_assessment": "Deployment may interrupt transactions.",
+            "final_recommendation": "Deploy the workaround.",
+            "decision_justification": "It addresses the release issue.",
+            "implementation_roadmap": ["Run the staged deployment and record the transaction success metric."],
+            "assumptions_and_limitations": ["Scenario-only evidence."],
+            "human_review": "NO",
+        },
+    }
+
+    async def fake_run_agent(role, scenario_text, context, client, memory_context=""):
+        structured = stage_data[role.id]
+        return (
+            AgentAnalysisResponse(
+                id=role.id,
+                name=role.name,
+                focus=role.focus,
+                analysis="test output",
+                structured=structured,
+            ),
+            structured,
+            [],
+        )
+
+    monkeypatch.setattr("backend.workflow.scenario_analysis._run_agent", fake_run_agent)
+    result = asyncio.run(analyze_scenario(scenario, FakeChatClient()))
+    decision = next(agent.structured for agent in result.agents if agent.id == "decision")
+
+    assert result.requires_approval is True
+    assert result.decision_outcome == "conditional"
+    assert decision["decision_status"] == "pending_human_review"
+    assert decision["human_review_required"] is True
+    assert result.report["human_review"].startswith("YES -")
+    assert result.report["final_recommendation"].startswith(
+        "Conditional pending human review:"
+    )
+    assert all(status.status == "completed" for status in result.agent_statuses)
 
 
 def test_qualified_advice_default_does_not_request_review() -> None:

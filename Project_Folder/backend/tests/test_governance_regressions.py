@@ -12,6 +12,7 @@ from backend.api.schemas.scenarios import (
     ReviewActionRequest,
     ScenarioAnalysisRequest,
 )
+from backend.llm.ollama_client import OllamaHTTPError
 from backend.workflow.scenario_analysis import _normalize_report
 from backend.workflow.validation import validate_decision, validate_report
 from db.mongo import StorageError
@@ -140,6 +141,23 @@ def test_request_id_is_validated() -> None:
 
     with pytest.raises(ValidationError):
         ScenarioAnalysisRequest(scenario="A supplier is late.", request_id="bad id!")
+
+
+def test_ollama_rate_limit_is_returned_as_http_429(monkeypatch) -> None:
+    async def rate_limited(*args, **kwargs):
+        raise OllamaHTTPError(429)
+
+    monkeypatch.setattr(scenario_routes, "enhance_scenario_text", rate_limited)
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            scenario_routes.enhance_scenario_route(
+                ScenarioAnalysisRequest(scenario="A supplier is late."),
+                user={"id": "user-1"},
+            )
+        )
+
+    assert error.value.status_code == 429
 
 
 def test_repeated_request_id_returns_existing_submission(monkeypatch) -> None:
@@ -285,3 +303,105 @@ def test_approved_review_updates_its_run_and_workspace_reads_approval(monkeypatc
     assert workspace_result.recommendation == "Confirm the supplier ETA."
     assert workspace_result.review_action == "approve_ai"
     assert workspace_result.agents
+
+
+def test_ai_approval_completes_pending_governance_in_all_outputs(monkeypatch) -> None:
+    review_id = ObjectId("507f1f77bcf86cd799439012")
+    decision = {
+        "decision_outcome": "conditional",
+        "decision_status": "pending_human_review",
+        "selected_option": "Verify supplier ETA",
+        "decision": "Confirm supplier ETA before committing to a backup.",
+        "human_review_required": True,
+        "human_review_reason": "Critical information is missing.",
+    }
+    report = {
+        "final_recommendation": (
+            "Conditional pending human review: "
+            "Confirm supplier ETA before committing to a backup."
+        ),
+        "human_review": "YES - Critical information is missing.",
+        "implementation_roadmap": ["Contact the supplier for a confirmed ETA."],
+    }
+    agents = [
+        {
+            "id": "decision",
+            "name": "Decision Agent",
+            "focus": "Decision",
+            "analysis": "Human review required: YES",
+            "structured": decision,
+        },
+        {
+            "id": "response",
+            "name": "Response Generation Agent",
+            "focus": "Report",
+            "analysis": "Human Review: YES",
+            "structured": report,
+        },
+    ]
+    review = {
+        "_id": review_id,
+        "user_id": "user-1",
+        "status": "pending_review",
+        "scenario": "A supplier may miss deliveries.",
+        "model": "test-model",
+        "draft_recommendation": "A conditional AI draft.",
+        "final_recommendation": None,
+        "agents": agents,
+        "report": report,
+        "run_id": "RUN-GOVERNANCE",
+        "requires_approval": True,
+        "approval_reason": "Critical information is missing.",
+    }
+
+    class ReviewCollection:
+        def find_one(self, query):
+            return dict(review)
+
+        def find_one_and_update(self, query, update, return_document):
+            review.update(update["$set"])
+            return dict(review)
+
+    run_updates = []
+    database = {
+        "scenario_reviews": ReviewCollection(),
+        "scenario_runs": SimpleNamespace(
+            update_one=lambda query, update: (
+                run_updates.append(update["$set"]),
+                SimpleNamespace(matched_count=1),
+            )[1]
+        ),
+    }
+    published_runs = []
+    monkeypatch.setattr(
+        admin_routes.scenario_runs,
+        "publish_run_review",
+        lambda run_id, **kwargs: (
+            published_runs.append((run_id, kwargs)),
+            True,
+        )[1],
+    )
+
+    admin_routes.publish_review(
+        str(review_id),
+        ReviewActionRequest(action="approve_ai"),
+        database=database,
+        admin={"id": "admin-1", "username": "Admin"},
+    )
+    result = scenario_routes.get_scenario_result(
+        str(review_id),
+        database=database,
+        user={"id": "user-1", "username": "user"},
+    )
+
+    assert result.status == "approved"
+    assert result.requires_approval is False
+    assert result.approval_reason is None
+    assert result.agents[0].structured["human_review_required"] is False
+    assert result.agents[0].structured["decision_status"] == "approved_by_human"
+    assert result.agents[1].structured["human_review"].startswith("COMPLETED by Admin")
+    assert result.report["final_recommendation"] == decision["decision"]
+    assert "Conditional pending human review" not in result.recommendation
+    assert "Human review required: NO" in result.agents[0].analysis
+    assert published_runs[0][1]["agents"] == review["agents"]
+    assert run_updates[0]["report"]["human_review"].startswith("COMPLETED by Admin")

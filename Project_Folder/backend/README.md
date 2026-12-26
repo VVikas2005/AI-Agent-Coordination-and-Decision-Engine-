@@ -1,8 +1,9 @@
 # Backend
 
 The FastAPI backend runs five Ollama-powered agents. Planning, Research, and
-Analysis independently review the scenario; Decision considers their outputs,
-and Response Generation produces the final user-facing recommendation. User
+Analysis review the scenario in sequence and pass structured outputs forward;
+Decision compares their findings and Response Generation produces the final
+user-facing report. User
 accounts, administrator review, and long-term memory are stored in MongoDB.
 
 ## Local setup
@@ -76,3 +77,20 @@ Generation. The Research Agent identifies facts and information to verify
 from the supplied scenario and approved-history context; it does not access
 external sources. Ollama errors are returned explicitly; the API does not
 substitute a canned recommendation when the model is unavailable.
+
+Decision scenarios require three distinct options, explicit comparison of
+unselected options, and actionable next steps. The criteria are selected for
+the scenario rather than fixed to one business template. Unsupported model
+citations are not treated as retrieved sources; only scenario-derived facts
+are carried as evidence. Root causes without evidence are labeled possible or
+unconfirmed. Human review is enforced for material risks in the selected
+option, critical missing information, contradictory evidence, and agent or
+validation failures. A review-required draft is conditional and not
+implementation-ready. Confidence is qualitative, and cannot claim measured
+accuracy.
+
+Run the focused workflow and governance suite from `Project_Folder/`:
+
+```powershell
+python -m pytest backend/tests/test_scenario_analysis.py backend/tests/test_scenario_categories.py backend/tests/test_review_assessment.py backend/tests/test_governance_regressions.py backend/tests/test_ollama_client.py backend/tests/test_security.py -q
+```

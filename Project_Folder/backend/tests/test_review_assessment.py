@@ -73,7 +73,7 @@ class NoReviewClient:
                 '"alternatives_considered":[{"name":"Escalate for manual help",'
                 '"reason_not_selected":"Slower than needed."}],'
                 '"facts_used":[],"assumptions":[],"missing_information":[],'
-                '"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":[],'
+                '"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":["Share the invoice instructions in the authenticated support reply."],'
                 '"human_review_required":false,"human_review_reason":"None",'
                 '"confidence":"medium"}'
             )

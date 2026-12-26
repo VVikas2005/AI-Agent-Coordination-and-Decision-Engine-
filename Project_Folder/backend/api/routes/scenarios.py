@@ -44,8 +44,17 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
     approved = status_value == "approved"
     # Governance gate: AI outputs are user-visible only after approval and
     # only when an administrator has not replaced the recommendation manually.
-    show_ai_outputs = approved and review.get("review_action") != "manual"
-    neutral_label = "manual" if approved else status_value
+    show_ai_outputs = approved and review.get("review_action") not in {
+        "manual",
+        "edit_approve",
+    }
+    neutral_label = (
+        "human_edited"
+        if approved and review.get("review_action") == "edit_approve"
+        else "manual"
+        if approved
+        else status_value
+    )
     return ScenarioSubmissionResponse(
         id=str(review["_id"]),
         status=status_value,
@@ -55,16 +64,8 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         agents=review["agents"] if show_ai_outputs else [],
         # Status is authoritative; a stale requires_approval flag cannot
         # contradict an already-approved/pending review.
-        requires_approval=(
-            not approved
-            or (
-                bool(review.get("requires_approval"))
-                and bool(review.get("approval_reason"))
-                and approved
-                and review.get("review_action") == "manual"
-            )
-        ),
-        approval_reason=review.get("approval_reason"),
+        requires_approval=not approved,
+        approval_reason=review.get("approval_reason") if not approved else None,
         review_action=review.get("review_action"),
         reviewed_by_username=review.get("reviewed_by_username"),
         reviewed_at=review.get("reviewed_at"),
@@ -124,7 +125,10 @@ async def enhance_scenario_route(
             )
         else:
             detail = str(error)
-        raise HTTPException(status_code=502, detail=detail) from error
+        raise HTTPException(
+            status_code=429 if error.status_code == 429 else 502,
+            detail=detail,
+        ) from error
     except OllamaResponseError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
 
@@ -203,7 +207,10 @@ async def analyze_scenario_route(
             )
         else:
             detail = str(error)
-        raise HTTPException(status_code=502, detail=detail) from error
+        raise HTTPException(
+            status_code=429 if error.status_code == 429 else 502,
+            detail=detail,
+        ) from error
     except OllamaResponseError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
 

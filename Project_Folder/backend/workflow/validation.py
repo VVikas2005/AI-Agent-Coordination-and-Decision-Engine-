@@ -42,6 +42,22 @@ def validate_research(research: dict[str, Any]) -> list[dict[str, str]]:
         issues.append({"agent": "research", "field": "known_evidence", "issue": "No known evidence/facts were listed.", "severity": "warning"})
     if not as_list(research.get("missing_information")) and not as_list(research.get("unknowns")):
         issues.append({"agent": "research", "field": "missing_information", "issue": "Missing information was not identified.", "severity": "warning"})
+    missing = research.get("missing_information") or []
+    for item in missing:
+        if not isinstance(item, dict):
+            continue
+        absent = [
+            field
+            for field in ("why_it_matters", "how_to_verify", "owner")
+            if not as_text(item.get(field))
+        ]
+        if absent:
+            issues.append({
+                "agent": "research",
+                "field": "missing_information",
+                "issue": f"Missing item '{as_text(item.get('item'))}' lacks: {', '.join(absent)}.",
+                "severity": "warning",
+            })
     # No fake live research claims
     text = str(research).lower()
     if _contains_any(text, ["i searched", "i browsed", "i found online", "according to website", "live search"]) and not as_list(research.get("sources")):
@@ -56,6 +72,8 @@ def _requires_alternatives(scenario: str | None) -> bool:
     if re.search(r"\b(?:choose|decide|compare|which|should|recommend|evaluate|best|trade[- ]?off)\b", text):
         return True
     if re.search(r"\b(?:check|status|track|lookup|look up|find out|where is|tell me|what is|what's)\b", text):
+        return False
+    if re.search(r"\b(?:asks? how to|request(?:s|ed)? instructions?|steps are provided)\b", text):
         return False
     return True
 
@@ -73,8 +91,8 @@ def validate_analysis(
     options = analysis.get("options") or analysis.get("alternatives") or []
     if not isinstance(options, list):
         options = []
-    if len(options) < 2 and _requires_alternatives(scenario):
-        issues.append({"agent": "analysis", "field": "options", "issue": "At least two distinct alternatives are required.", "severity": "error"})
+    if len(options) < 3 and _requires_alternatives(scenario):
+        issues.append({"agent": "analysis", "field": "options", "issue": "At least three materially distinct alternatives are required for a decision scenario.", "severity": "error"})
     dups = detect_duplicate_options(options)
     if dups:
         issues.append({"agent": "analysis", "field": "options", "issue": f"Duplicate alternatives detected: {', '.join(dups[:3])}.", "severity": "error"})
@@ -101,6 +119,8 @@ def validate_analysis(
             issues.append({"agent": "analysis", "field": "risks", "issue": f"Option '{name}' has no risks listed.", "severity": "warning"})
     if not analysis.get("decision_matrix") and not analysis.get("comparison"):
         issues.append({"agent": "analysis", "field": "decision_matrix", "issue": "No comparison/decision matrix provided.", "severity": "warning"})
+    if not as_list(analysis.get("root_causes")):
+        issues.append({"agent": "analysis", "field": "root_causes", "issue": "Root-cause status is missing; state what is confirmed, possible, or still unknown.", "severity": "warning"})
     return issues
 
 
@@ -116,7 +136,7 @@ def validate_decision(decision: dict[str, Any], plan: dict[str, Any], analysis: 
         None,
     )
     if options and selected_option is None:
-        issues.append({"agent": "decision", "field": "selected_option", "issue": "Selected option does not match any alternative from the Analysis Agent.", "severity": "warning"})
+        issues.append({"agent": "decision", "field": "selected_option", "issue": "Selected option does not match any alternative from the Analysis Agent.", "severity": "error"})
     if selected_option is not None:
         risks = [r for r in (selected_option.get("risks") or []) if isinstance(r, dict)]
         high_risks = [r for r in risks if as_text(r.get("severity")).lower() in {"high", "critical"}]
@@ -154,6 +174,46 @@ def validate_decision(decision: dict[str, Any], plan: dict[str, Any], analysis: 
         pass
     if not as_list(decision.get("alternatives_considered") or decision.get("rejected_alternatives")) and isinstance(analysis.get("options"), list) and len(analysis.get("options")) > 1:
         issues.append({"agent": "decision", "field": "rejected_alternatives", "issue": "No rejected alternatives were explained.", "severity": "warning"})
+    elif selected_option is not None and len(options) > 1:
+        raw_considered = decision.get("alternatives_considered") or []
+        considered = {
+            as_text(item.get("name")).casefold()
+            for item in raw_considered
+            if isinstance(item, dict)
+        } if isinstance(raw_considered, list) else set()
+        missing_comparisons = [
+            as_text(option.get("name"))
+            for option in options
+            if as_text(option.get("name"))
+            and as_text(option.get("name")).casefold() != as_text(selected_option.get("name")).casefold()
+            and as_text(option.get("name")).casefold() not in considered
+        ]
+        if missing_comparisons:
+            issues.append({
+                "agent": "decision",
+                "field": "alternatives_considered",
+                "issue": "Explain why each unselected option was rejected: " + ", ".join(missing_comparisons[:5]) + ".",
+                "severity": "error",
+            })
+    next_steps = as_list(decision.get("next_steps"))
+    if not next_steps:
+        issues.append({
+            "agent": "decision",
+            "field": "next_steps",
+            "issue": "Provide at least one concrete next step, or state that no action is safe until specific evidence is obtained.",
+            "severity": "error",
+        })
+    elif any(
+        step.strip().casefold().rstrip(".")
+        in {"review the report", "improve efficiency", "verify necessary facts", "take appropriate action"}
+        for step in next_steps
+    ):
+        issues.append({
+            "agent": "decision",
+            "field": "next_steps",
+            "issue": "Next steps contain a generic placeholder instead of a concrete action.",
+            "severity": "error",
+        })
     return issues
 
 
@@ -174,7 +234,24 @@ def validate_report(report: dict[str, Any], decision: dict[str, Any]) -> list[di
     # The Decision Agent may phrase the decision as a full sentence rather
     # than repeating the option label. Either form is a consistent handoff.
     if selected and rec and selected.casefold() not in rec.casefold() and decision_text.casefold() not in rec.casefold():
-        issues.append({"agent": "response", "field": "final_recommendation", "issue": "Report recommendation names a different option than the Decision Agent selected.", "severity": "warning"})
+        issues.append({"agent": "response", "field": "final_recommendation", "issue": "Report recommendation names a different option than the Decision Agent selected.", "severity": "error"})
+    review_text = as_text(report.get("human_review")).casefold()
+    if decision.get("human_review_required") is True and review_text.startswith(("no", "not required")):
+        issues.append({"agent": "response", "field": "human_review", "issue": "Report says human review is not required while the Decision Agent requires it.", "severity": "error"})
+    if decision.get("human_review_required") is False and review_text.startswith("yes"):
+        issues.append({"agent": "response", "field": "human_review", "issue": "Report requests human review while the Decision Agent does not require it.", "severity": "warning"})
+    roadmap = as_list(report.get("implementation_roadmap"))
+    generic_steps = (
+        "review the report",
+        "improve efficiency",
+        "verify necessary facts",
+        "take appropriate action",
+        "follow up as needed",
+    )
+    if not roadmap:
+        issues.append({"agent": "response", "field": "implementation_roadmap", "issue": "Implementation roadmap is missing; provide concrete actions or state why implementation must wait.", "severity": "error"})
+    elif any(step.strip().casefold().rstrip(".") in generic_steps for step in roadmap):
+        issues.append({"agent": "response", "field": "implementation_roadmap", "issue": "Implementation roadmap contains a generic placeholder instead of a concrete action.", "severity": "error"})
     for field in ("original_objective", "risk_assessment", "assumptions_and_limitations", "human_review"):
         if field == "risk_assessment":
             has_risk = bool(report.get("risk_assessment") or report.get("risks_and_mitigation"))

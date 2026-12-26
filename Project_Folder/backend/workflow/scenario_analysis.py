@@ -112,6 +112,8 @@ def _dict_items(value: Any) -> list[dict[str, Any]]:
 def _normalize_plan(
     raw: dict[str, Any], scenario: str, understanding: dict[str, Any] | None = None
 ) -> dict[str, Any]:
+    understanding = understanding or {}
+    budget_amount, budget_currency = _extract_explicit_budget(scenario)
     criteria = raw.get("evaluation_criteria") or []
     norm_criteria = []
     if isinstance(criteria, list):
@@ -132,7 +134,24 @@ def _normalize_plan(
     elif isinstance(criteria, str):
         for name in as_list(criteria):
             norm_criteria.append({"name": name, "weight": None, "reason": ""})
-    norm_criteria = normalize_weights(norm_criteria)
+    if norm_criteria:
+        norm_criteria = normalize_weights(norm_criteria)
+    else:
+        scenario_text = scenario.casefold()
+        names = ["Objective fit", "Feasibility", "Risk exposure"]
+        if re.search(r"\b(?:budget|cost|price|spend|investment|salary|margin|cash|revenue)\b", scenario_text):
+            names.append("Financial sustainability")
+        if re.search(r"\b(?:deadline|by\s+\w+|within|delay|time|urgent|schedule)\b", scenario_text):
+            names.append("Time and dependency fit")
+        if re.search(r"\b(?:customer|employee|supplier|patient|user|member|stakeholder)\b", scenario_text):
+            names.append("Stakeholder impact")
+        if re.search(r"\b(?:legal|law|compliance|regulat|privacy|security|safety)\b", scenario_text):
+            names.append("Compliance and duty of care")
+        if understanding.get("unknowns"):
+            names.append("Reversibility under uncertainty")
+        norm_criteria = normalize_weights(
+            [{"name": name, "weight": 1, "reason": "Selected for this scenario's objective and constraints."} for name in names]
+        )
     tasks = []
     raw_tasks = raw.get("tasks") or []
     if isinstance(raw_tasks, str):
@@ -152,23 +171,38 @@ def _normalize_plan(
             text = as_text(t)
             if text:
                 tasks.append({"task": text, "owner_agent": "", "priority": "medium", "depends_on": [], "success_signal": ""})
-    understanding = understanding or {}
-    explicit_facts = as_list(raw.get("explicit_facts"))
-    if not explicit_facts:
-        explicit_facts = [as_text(item.get("claim")) for item in (understanding.get("evidence_items") or []) if isinstance(item, dict) and as_text(item.get("claim"))]
+    explicit_facts = [
+        as_text(item.get("claim"))
+        for item in (understanding.get("evidence_items") or [])
+        if isinstance(item, dict)
+        and item.get("status") == "USER_PROVIDED"
+        and as_text(item.get("claim"))
+    ]
+    scenario_folded = scenario.casefold()
+    model_constraints = [
+        item for item in as_list(raw.get("constraints") or raw.get("mandatory_constraints"))
+        if item.casefold() in scenario_folded
+    ]
     # Always merge deterministic constraints from the user text with whatever
     # the model returned. Replacing only when empty caused real constraints to
     # disappear when the model emitted a partial/generic list.
     constraints = _dedupe(
-        as_list(raw.get("constraints"))
-        + as_list(raw.get("mandatory_constraints"))
+        model_constraints
         + as_list(understanding.get("constraints"))
     )
     mandatory_constraints = _dedupe(
-        as_list(raw.get("mandatory_constraints")) + as_list(understanding.get("constraints"))
+        [
+            item for item in as_list(raw.get("mandatory_constraints"))
+            if item.casefold() in scenario_folded
+        ]
+        + as_list(understanding.get("constraints"))
     )
     time_constraints = _dedupe(
-        as_list(raw.get("time_constraints")) + as_list(understanding.get("time_constraints"))
+        [
+            item for item in as_list(raw.get("time_constraints"))
+            if item.casefold() in scenario_folded
+        ]
+        + as_list(understanding.get("time_constraints"))
     )
     return {
         "objective": as_text(raw.get("objective"), as_text(understanding.get("decision_question"), scenario)),
@@ -185,9 +219,13 @@ def _normalize_plan(
         "time_constraints": time_constraints,
         "available_resources": as_list(raw.get("available_resources")),
         "stakeholders": as_list(raw.get("stakeholders")),
-        "budget_amount": as_number(raw.get("budget_amount")),
-        "budget_currency": as_text(raw.get("budget_currency")) or None,
-        "deadline": as_text(raw.get("deadline")) or None,
+        "budget_amount": budget_amount,
+        "budget_currency": budget_currency,
+        "deadline": (
+            as_text(raw.get("deadline"))
+            if as_text(raw.get("deadline")).casefold() in scenario_folded
+            else None
+        ),
         "evaluation_criteria": norm_criteria,
         "tasks": tasks,
         "missing_information": as_list(raw.get("missing_information")),
@@ -199,78 +237,168 @@ def _normalize_plan(
     }
 
 
-def _normalize_research(raw: dict[str, Any]) -> dict[str, Any]:
-    missing = []
-    for item in (raw.get("missing_information") or raw.get("unknowns") or []):
+def _extract_explicit_budget(scenario: str) -> tuple[float | None, str | None]:
+    amount = r"(?:(?:USD|INR|EUR|GBP|Rs\.?|₹|\$)\s*)?\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac|crore|million|billion)?"
+    patterns = (
+        rf"\b(?:budget(?:\s+(?:cap|ceiling|limit))?|spending limit|cost cap|salary budget)\s*(?:(?:is|of|at|to|up to|cannot exceed|no more than)\s*)?({amount})",
+        rf"({amount})\s*(?:units?\s+)?\b(?:budget|budget cap|budget ceiling)\b",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, scenario, flags=re.IGNORECASE)
+        if not match:
+            continue
+        value = as_number(match.group(1))
+        if value is None:
+            continue
+        currency_match = re.search(
+            r"\b(USD|INR|EUR|GBP)\b|(\$|₹)|\b(Rs\.?)",
+            match.group(1),
+            flags=re.IGNORECASE,
+        )
+        currency = (
+            currency_match.group(0).upper()
+            if currency_match and currency_match.group(0).isalpha()
+            else currency_match.group(0) if currency_match else None
+        )
+        return value, currency
+    return None, None
+
+
+def _normalize_missing_information(raw: Any) -> list[dict[str, str]]:
+    entries = raw if isinstance(raw, list) else ([raw] if raw else [])
+    merged: dict[str, dict[str, str]] = {}
+    priority_rank = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+    for item in entries:
         if isinstance(item, dict):
-            missing.append({
-                "item": as_text(item.get("item") or item.get("unknown") or item.get("question")),
+            normalized = {
+                "item": as_text(item.get("item") or item.get("unknown") or item.get("question") or item.get("missing_information")),
                 "why_it_matters": as_text(item.get("why_it_matters") or item.get("why")),
-                "how_to_verify": as_text(item.get("how_to_verify") or item.get("verify_via") or item.get("verification")),
+                "how_to_verify": as_text(item.get("how_to_verify") or item.get("verify_via") or item.get("verification") or item.get("verification_action")),
                 "owner": as_text(item.get("owner") or item.get("responsible") or item.get("stakeholder")),
-                "priority": as_text(item.get("priority"), "medium"),
-            })
+                "priority": as_text(item.get("priority"), "medium").lower(),
+            }
         else:
             text = as_text(item)
-            if text:
-                missing.append({"item": text, "why_it_matters": "", "how_to_verify": "", "owner": "", "priority": "medium"})
+            if not text:
+                continue
+            fields = {"item": text.split("|", 1)[0].strip()}
+            for label, field in (
+                ("why", "why_it_matters"),
+                ("verify", "how_to_verify"),
+                ("owner", "owner"),
+                ("priority", "priority"),
+            ):
+                match = re.search(
+                    rf"(?:^|\s*\|\s*){label}\s*:\s*(.*?)(?=\s*\|\s*(?:why|verify|owner|priority)\s*:|$)",
+                    text,
+                    flags=re.IGNORECASE,
+                )
+                if match:
+                    fields[field] = match.group(1).strip()
+            normalized = {
+                "item": fields["item"],
+                "why_it_matters": as_text(fields.get("why_it_matters")),
+                "how_to_verify": as_text(fields.get("how_to_verify")),
+                "owner": as_text(fields.get("owner")),
+                "priority": as_text(fields.get("priority"), "medium").lower(),
+            }
+        key = re.sub(r"[^a-z0-9]+", " ", normalized["item"].casefold()).strip()
+        if not key:
+            continue
+        if normalized["priority"] not in priority_rank:
+            normalized["priority"] = "medium"
+        current = merged.get(key)
+        if current is None:
+            merged[key] = normalized
+            continue
+        for field in ("why_it_matters", "how_to_verify", "owner"):
+            if not current[field] and normalized[field]:
+                current[field] = normalized[field]
+        if priority_rank[normalized["priority"]] > priority_rank[current["priority"]]:
+            current["priority"] = normalized["priority"]
+    for item in merged.values():
+        if not item["why_it_matters"]:
+            item["why_it_matters"] = (
+                "This detail could change option feasibility, risk, or the recommended next step."
+            )
+        if not item["how_to_verify"]:
+            item["how_to_verify"] = (
+                "Check the authoritative record or ask the accountable owner to confirm it."
+            )
+        if not item["owner"]:
+            item["owner"] = "Assign the business role accountable for this information."
+    return list(merged.values())
+
+
+def _missing_entries(raw: Any) -> list[Any]:
+    if isinstance(raw, list):
+        return raw
+    return [raw] if raw else []
+
+
+def _normalize_research(
+    raw: dict[str, Any], context: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    context = context or {}
+    planning = context.get("planning") if isinstance(context.get("planning"), dict) else {}
+    understanding = context.get("understanding") if isinstance(context.get("understanding"), dict) else {}
+    missing = _normalize_missing_information(
+        _missing_entries(raw.get("missing_information") or raw.get("unknowns"))
+        + _missing_entries(understanding.get("unknowns"))
+        + _missing_entries(planning.get("missing_information"))
+    )
     findings = []
-    for item in (raw.get("research_findings") or []):
+    for item in _missing_entries(raw.get("research_findings")):
         if isinstance(item, dict):
             findings.append({
                 "finding": as_text(item.get("finding") or item.get("result")),
                 "evidence_basis": as_text(item.get("evidence_basis") or item.get("basis") or item.get("evidence")),
                 "confidence": as_text(item.get("confidence"), "low").lower(),
-                "source_or_reference": as_text(item.get("source_or_reference") or item.get("source")),
-                "origin": as_text(item.get("origin"), "Research Agent"),
-                "status": as_text(item.get("status"), "UNVERIFIED").upper(),
-                "independent_verification": as_text(
-                    item.get("independent_verification"),
-                    "Not performed (no external research tool connected)",
-                ),
-            })
-        else:
-            text = as_text(item)
-            if text:
-                findings.append({"finding": text, "evidence_basis": "scenario", "confidence": "low", "source_or_reference": "", "origin": "Research Agent", "status": "UNVERIFIED", "independent_verification": "Not performed"})
-    sources = []
-    for item in (raw.get("sources") or []):
-        if isinstance(item, dict):
-            sources.append({
-                "name": as_text(item.get("name") or item.get("title")),
-                "reference": as_text(item.get("reference") or item.get("url") or item.get("source")),
-                "credibility": as_text(item.get("credibility"), "unknown"),
-                "note": as_text(item.get("note")),
-                "origin": as_text(item.get("origin"), "Research Agent"),
+                "source_or_reference": "",
+                "origin": "Model reasoning from the supplied scenario",
                 "status": "UNVERIFIED",
+                "independent_verification": "Not performed; no external source is connected",
             })
         else:
             text = as_text(item)
             if text:
-                sources.append({"name": text, "reference": text, "credibility": "unknown", "note": ""})
+                findings.append({"finding": text, "evidence_basis": "Model reasoning; not externally verified", "confidence": "low", "source_or_reference": "", "origin": "Model reasoning from the supplied scenario", "status": "UNVERIFIED", "independent_verification": "Not performed; no external source is connected"})
+    # The current tool registry supplies approved historical decisions only;
+    # model-generated URLs or citations are not retrieved evidence.
+    user_facts = [
+        as_text(item.get("claim"))
+        for item in understanding.get("evidence_items", [])
+        if isinstance(item, dict) and item.get("status") == "USER_PROVIDED"
+    ]
+    known_evidence = _dedupe(as_list(planning.get("explicit_facts")) + user_facts)
     return {
-        "known_evidence": as_list(raw.get("known_evidence") or raw.get("facts")),
+        "known_evidence": known_evidence,
         "missing_information": missing,
         "possible_strategies": as_list(raw.get("possible_strategies")),
         "research_findings": findings,
         "unverified_claims": as_list(raw.get("unverified_claims")),
         "assumptions": as_list(raw.get("assumptions")),
         "contradictions": as_list(raw.get("contradictions")),
-        "sources": sources,
+        "sources": [],
         "verification_actions": as_list(raw.get("verification_actions")),
-        "research_limitations": as_text(raw.get("research_limitations")) or "No external web search is connected; research is limited to the scenario and model reasoning.",
+        "research_limitations": (
+            "No external web research is connected. Findings are model reasoning, "
+            "not independently verified; prior approved decisions, if supplied, "
+            "are historical context only."
+        ),
     }
 
 def _normalize_analysis(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
     options = []
-    for opt in (raw.get("options") or raw.get("alternatives") or []):
+    raw_options = raw.get("options") or raw.get("alternatives") or []
+    for opt in _missing_entries(raw_options):
         if not isinstance(opt, dict):
             text = as_text(opt)
             if text:
                 options.append({"name": text, "description": "", "benefits": [], "disadvantages": [], "risks": [], "prerequisites": [], "dependencies": [], "estimated_cost": "Unknown", "cost_amount": None, "cost_status": "unknown", "cost_basis": "Not stated", "time_required": "Unknown", "time_basis": "Not stated", "feasibility": "Unknown", "expected_impact": "", "constraint_violations": [], "evidence_used": [], "confidence": "low"})
             continue
         risks = []
-        for r in (opt.get("risks") or []):
+        for r in _missing_entries(opt.get("risks")):
             if isinstance(r, dict):
                 risks.append({
                     "risk": as_text(r.get("risk") or r.get("description") or r.get("name")),
@@ -304,9 +432,16 @@ def _normalize_analysis(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, 
             "confidence": as_text(opt.get("confidence"), "medium").lower(),
         })
     matrix = build_decision_matrix(options, plan.get("evaluation_criteria") or [], plan)
+    root_causes = []
+    for cause in as_list(raw.get("root_causes")):
+        if re.match(r"^(?:possible|hypothesis|unconfirmed|unknown)\b", cause, flags=re.IGNORECASE):
+            root_causes.append(cause)
+        else:
+            cause_text = re.sub(r"^confirmed\s*:\s*", "", cause, flags=re.IGNORECASE)
+            root_causes.append(f"Possible, not independently verified: {cause_text}")
     return {
         "problem_statement": as_text(raw.get("problem_statement")),
-        "root_causes": as_list(raw.get("root_causes")),
+        "root_causes": root_causes,
         "immediate_risks": as_list(raw.get("immediate_risks")),
         "long_term_risks": as_list(raw.get("long_term_risks")),
         "dependencies": as_list(raw.get("dependencies")),
@@ -324,8 +459,8 @@ def _normalize_analysis(raw: dict[str, Any], plan: dict[str, Any]) -> dict[str, 
 
 
 _OUTCOME_ALIASES = {
-    "approved": ("final", "approved"),
-    "final": ("final", "approved"),
+    "approved": ("final", "ready_for_implementation"),
+    "final": ("final", "ready_for_implementation"),
     "conditional": ("conditional", "conditional"),
     "deferred_pending_information": ("insufficient_information", "deferred_pending_information"),
     "insufficient_information": ("insufficient_information", "deferred_pending_information"),
@@ -348,7 +483,10 @@ def _normalize_outcome(raw: dict[str, Any]) -> tuple[str, str]:
     return ("conditional" if as_list(raw.get("missing_information")) else "final"), "conditional"
 
 
-def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
+def _normalize_decision(
+    raw: dict[str, Any], context: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    context = context or {}
     outcome, decision_status = _normalize_outcome(raw)
     hr = raw.get("human_review_required")
     has_qualified_action = (
@@ -378,6 +516,38 @@ def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
             text = as_text(item)
             if text:
                 alts.append({"name": text, "reason_not_selected": ""})
+    planning = context.get("planning") if isinstance(context.get("planning"), dict) else {}
+    research = context.get("research") if isinstance(context.get("research"), dict) else {}
+    analysis = context.get("analysis") if isinstance(context.get("analysis"), dict) else {}
+    understanding = context.get("understanding") if isinstance(context.get("understanding"), dict) else {}
+    missing = _normalize_missing_information(
+        _missing_entries(raw.get("missing_information"))
+        + _missing_entries(planning.get("missing_information"))
+        + _missing_entries(research.get("missing_information"))
+        + _missing_entries(analysis.get("missing_information"))
+        + _missing_entries(understanding.get("unknowns"))
+    )
+    missing_text = [
+        " | ".join(
+            (
+                item["item"],
+                f"why: {item['why_it_matters']}",
+                f"verify: {item['how_to_verify']}",
+                f"owner: {item['owner']}",
+                f"priority: {item['priority']}",
+            )
+        )
+        for item in missing
+    ]
+    supported_facts = _dedupe(
+        as_list(planning.get("explicit_facts"))
+        + as_list(research.get("known_evidence"))
+    )
+    supported_keys = {fact.casefold() for fact in supported_facts}
+    accepted_facts = [
+        fact for fact in as_list(raw.get("facts_used"))
+        if fact.casefold() in supported_keys
+    ]
     return {
         "decision_outcome": outcome,
         "decision_status": decision_status,
@@ -386,9 +556,16 @@ def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
         "reason": as_text(raw.get("reason") or raw.get("justification")),
         "trade_offs": as_list(raw.get("trade_offs")),
         "alternatives_considered": alts,
-        "facts_used": as_list(raw.get("facts_used")),
-        "assumptions": as_list(raw.get("assumptions")),
-        "missing_information": as_list(raw.get("missing_information")),
+        "facts_used": _dedupe(
+            supported_facts + accepted_facts
+        ),
+        "assumptions": _dedupe(
+            as_list(raw.get("assumptions"))
+            + as_list(planning.get("assumptions"))
+            + as_list(research.get("assumptions"))
+            + as_list(analysis.get("assumptions"))
+        ),
+        "missing_information": missing_text,
         "risks": as_list(raw.get("risks")),
         "mitigations": as_list(raw.get("mitigations")),
         "existing_conditions": as_list(raw.get("existing_conditions")),
@@ -413,7 +590,15 @@ def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[str, Any]) -> dict[str, Any]:
+def _normalize_report(
+    raw: dict[str, Any],
+    decision: dict[str, Any],
+    plan: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    context = context or {}
+    analysis = context.get("analysis") if isinstance(context.get("analysis"), dict) else {}
+    research = context.get("research") if isinstance(context.get("research"), dict) else {}
     # The Decision Agent owns the recommendation. Response text may elaborate
     # but must not silently replace the selected option/risk caveats.
     decision_text = as_text(decision.get("decision") or decision.get("selected_option"))
@@ -440,10 +625,11 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
         if not any(word in recommendation.lower() for word in conditional_words):
             recommendation = f"Before acting, verify the necessary facts: {recommendation}"
     hr = decision.get("human_review_required")
-    hr_text = as_text(raw.get("human_review"))
-    if hr_text.casefold() in {"", "none", "n/a", "na", "null"}:
-        # "None" is not a human-review status; always show a readable one.
-        hr_text = f"YES - {decision.get('human_review_reason')}" if hr else "NO - Human review not required based on available information."
+    hr_text = (
+        f"YES - {as_text(decision.get('human_review_reason'), 'Human approval is required before acting.')}"
+        if hr
+        else "NO - Human review is not required for this action."
+    )
     rejected = as_list(raw.get("rejected_alternatives"))
     if not rejected:
         rejected = [
@@ -459,13 +645,108 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
             f"Key facts: {'; '.join(facts[:4]) if facts else 'No explicit facts extracted.'}"
         ).strip()
     problem_identification = as_text(raw.get("problem_identification") or plan.get("problem_statement") or plan.get("objective"))
-    root_causes = as_list(raw.get("root_cause_analysis") or raw.get("root_causes"))
-    immediate_risks = as_list(raw.get("immediate_risks"))
-    long_term_risks = as_list(raw.get("long_term_risks"))
+    root_causes = as_list(analysis.get("root_causes"))
+    if not root_causes:
+        missing_cause = as_list(research.get("missing_information"))
+        evidence_needed = (
+            as_text(missing_cause[0].get("item"))
+            if missing_cause and isinstance(missing_cause[0], dict)
+            else "the evidence needed to distinguish possible causes"
+        )
+        root_causes = [(
+            "UNCONFIRMED: The supplied scenario does not establish the underlying cause. "
+            f"Verify {evidence_needed} with the accountable process owner."
+        )]
+    immediate_risks = as_list(raw.get("immediate_risks") or analysis.get("immediate_risks"))
+    long_term_risks = as_list(raw.get("long_term_risks") or analysis.get("long_term_risks"))
     expected_outcomes = as_list(raw.get("expected_outcomes") or decision.get("expected_outcomes"))
     trade_offs = as_list(raw.get("trade_offs") or decision.get("trade_offs"))
+    missing_information = _normalize_missing_information(
+        _missing_entries(raw.get("missing_information"))
+        + _missing_entries(decision.get("missing_information"))
+        + _missing_entries(plan.get("missing_information"))
+        + _missing_entries(research.get("missing_information"))
+        + _missing_entries(analysis.get("missing_information"))
+    )
+    missing_text = [
+        " | ".join(
+            (
+                item["item"],
+                f"why: {item['why_it_matters']}",
+                f"verify: {item['how_to_verify']}",
+                f"owner: {item['owner']}",
+                f"priority: {item['priority']}",
+            )
+        )
+        for item in missing_information
+    ]
+    selected_risk_items = _selected_option_risks(decision, analysis)
+    if selected_risk_items:
+        selected_risks = []
+        for risk in selected_risk_items:
+            description = as_text(risk.get("risk"), "Unspecified selected-option risk")
+            dimensions = [
+                f"{label}: {as_text(risk.get(field))}"
+                for label, field in (
+                    ("likelihood", "likelihood"),
+                    ("impact", "impact"),
+                    ("severity", "severity"),
+                )
+                if as_text(risk.get(field))
+            ]
+            mitigation = as_text(risk.get("mitigation"))
+            selected_risks.append(
+                description
+                + (f" ({'; '.join(dimensions)})" if dimensions else "")
+                + (f"; mitigation: {mitigation}" if mitigation else "; mitigation not specified")
+            )
+        risk_assessment = (
+            f"Selected option '{as_text(decision.get('selected_option'))}' risks: "
+            + "; ".join(selected_risks)
+        )
+    else:
+        risk_assessment = as_text(raw.get("risk_assessment"))
+    if not risk_assessment:
+        risks = _dedupe(
+            as_list(analysis.get("immediate_risks"))
+            + as_list(analysis.get("long_term_risks"))
+            + as_list(decision.get("risks"))
+        )
+        risk_assessment = (
+            "; ".join(risks)
+            if risks
+            else "No material risk was established from the available evidence; reassess if new facts change likelihood or impact."
+        )
+    roadmap = as_list(raw.get("implementation_roadmap") or decision.get("next_steps"))
+    if not roadmap:
+        roadmap = [
+            "Do not implement yet: obtain a specific owner, action, and expected evidence from the Decision Agent."
+        ]
+    assumptions = _dedupe(
+        as_list(raw.get("assumptions_and_limitations"))
+        + as_list(decision.get("assumptions"))
+        + as_list(plan.get("assumptions"))
+        + as_list(research.get("assumptions"))
+        + as_list(analysis.get("analysis_limitations"))
+    )
+    if not assumptions:
+        assumptions = [
+            "No material assumptions were reported; the scenario and recommendation have not been independently verified."
+        ]
+    evidence_summary = [
+        "Evidence is limited to user-provided scenario statements; independent verification was not performed.",
+        "No external research sources are connected.",
+    ]
+    evidence_summary.extend(
+        f"User-provided: {fact}"
+        for fact in _dedupe(as_list(plan.get("explicit_facts")))[:6]
+    )
     return {
-        "executive_summary": as_text(raw.get("executive_summary")),
+        "executive_summary": as_text(
+            raw.get("executive_summary")
+            or decision.get("decision")
+            or "Analysis is incomplete; do not implement until the decision conditions are resolved."
+        ),
         "scenario_understanding": scenario_understanding,
         "original_objective": as_text(raw.get("original_objective") or plan.get("objective")),
         "problem_identification": problem_identification,
@@ -474,21 +755,37 @@ def _normalize_report(raw: dict[str, Any], decision: dict[str, Any], plan: dict[
         "long_term_risks": long_term_risks,
         "planning_summary": as_text(raw.get("planning_summary")),
         "research_summary": as_text(raw.get("research_summary")),
-        "evidence_and_sources": as_list(raw.get("evidence_and_sources")),
-        "missing_information": as_list(raw.get("missing_information") or decision.get("missing_information")),
-        "alternatives_comparison": as_text(raw.get("alternatives_comparison")),
-        "decision_matrix_summary": as_text(raw.get("decision_matrix_summary")),
-        "risk_assessment": as_text(raw.get("risk_assessment")),
+        "evidence_and_sources": evidence_summary,
+        "missing_information": missing_text,
+        "alternatives_comparison": as_text(
+            raw.get("alternatives_comparison")
+            or analysis.get("comparison_summary")
+            or "Compare each option against the scenario-specific criteria; the available evidence does not support a stronger quantified comparison."
+        ),
+        "decision_matrix_summary": as_text(
+            raw.get("decision_matrix_summary")
+            or analysis.get("decision_matrix", {}).get("note")
+            or "A decision matrix was not produced; use the qualitative alternative comparison."
+        ),
+        "risk_assessment": risk_assessment,
         "final_recommendation": recommendation,
-        "decision_justification": as_text(raw.get("decision_justification") or decision.get("reason")),
+        "decision_justification": as_text(
+            raw.get("decision_justification")
+            or decision.get("reason")
+            or "No sufficient rationale was supplied; treat the recommendation as provisional."
+        ),
         "trade_offs": trade_offs,
         "rejected_alternatives": rejected,
-        "implementation_roadmap": as_list(raw.get("implementation_roadmap") or decision.get("next_steps")),
+        "implementation_roadmap": roadmap,
         "contingency_plan": as_list(raw.get("contingency_plan") or decision.get("contingency_plan")),
         "expected_outcomes": expected_outcomes,
-        "assumptions_and_limitations": as_list(raw.get("assumptions_and_limitations") or decision.get("assumptions")),
+        "assumptions_and_limitations": assumptions,
         "human_review": hr_text,
-        "final_conclusion": as_text(raw.get("final_conclusion")),
+        "final_conclusion": as_text(
+            raw.get("final_conclusion")
+            or decision.get("decision")
+            or "Do not implement until the stated conditions and governance status are resolved."
+        ),
         "confidence": as_text(raw.get("confidence") or decision.get("confidence"), "medium").lower(),
     }
 
@@ -719,13 +1016,18 @@ def _normalize_for_role(role_id: str, raw: dict[str, Any], context: dict[str, An
     if role_id == "planning":
         return _normalize_plan(raw, scenario, context.get("understanding"))
     if role_id == "research":
-        return _normalize_research(raw)
+        return _normalize_research(raw, context)
     if role_id == "analysis":
         return _normalize_analysis(raw, context.get("planning", {}))
     if role_id == "decision":
-        return _normalize_decision(raw)
+        return _normalize_decision(raw, context)
     if role_id == "response":
-        return _normalize_report(raw, context.get("decision", {}), context.get("planning", {}))
+        return _normalize_report(
+            raw,
+            context.get("decision", {}),
+            context.get("planning", {}),
+            context,
+        )
     return raw
 
 
@@ -803,30 +1105,6 @@ def _dedupe(items: list[str]) -> list[str]:
     return out
 
 
-def _missing_items(raw: Any) -> list[str]:
-    items = []
-    for item in (raw or []):
-        if isinstance(item, dict):
-            name = as_text(item.get("item") or item.get("unknown") or item.get("question") or item.get("missing_information"))
-            why = as_text(item.get("why_it_matters") or item.get("why"))
-            owner = as_text(item.get("owner") or item.get("responsible") or item.get("stakeholder"))
-            action = as_text(item.get("how_to_verify") or item.get("verify_via") or item.get("verification_action"))
-            priority = as_text(item.get("priority"))
-            parts = [name]
-            if why: parts.append(f"why: {why}")
-            if owner: parts.append(f"owner: {owner}")
-            if action: parts.append(f"verify: {action}")
-            if priority: parts.append(f"priority: {priority}")
-            text = " | ".join(parts).strip(" |")
-            if text:
-                items.append(text)
-        else:
-            text = as_text(item)
-            if text:
-                items.append(text)
-    return _dedupe(items)
-
-
 def _scenario_fact_fallback(scenario: str) -> list[str]:
     # Deterministic fallback only when upstream extraction is empty.
     # Extract scenario statements that contain concrete numbers/constraints.
@@ -877,8 +1155,15 @@ def _build_evidence(context: dict[str, Any], decision: dict[str, Any], research:
         + as_list(decision.get("assumptions"))
         + as_list(analysis.get("analysis_limitations"))
     )
-    missing = _missing_items(planning.get("missing_information"))
-    missing = _dedupe(missing + _missing_items(research.get("missing_information")) + _missing_items(decision.get("missing_information")))
+    missing = _dedupe([
+        item["item"]
+        for item in _normalize_missing_information(
+            _missing_entries(planning.get("missing_information"))
+            + _missing_entries(research.get("missing_information"))
+            + _missing_entries(decision.get("missing_information"))
+            + _missing_entries(understanding.get("unknowns"))
+        )
+    ])
 
     findings = []
     for item in (research.get("research_findings") or []):
@@ -1133,6 +1418,23 @@ def _missing_information_requires_review(
     return False, None
 
 
+def _selected_option_risks(
+    decision: dict[str, Any], analysis: dict[str, Any]
+) -> list[dict[str, str]]:
+    selected = as_text(decision.get("selected_option")).casefold()
+    options = analysis.get("options") if isinstance(analysis.get("options"), list) else []
+    option = next(
+        (
+            item for item in options
+            if isinstance(item, dict)
+            and as_text(item.get("name")).casefold() in selected
+        ),
+        None,
+    )
+    risks = option.get("risks", []) if isinstance(option, dict) else []
+    return [risk for risk in risks if isinstance(risk, dict)]
+
+
 def _final_recommendation_text(report: dict[str, Any], decision: dict[str, Any]) -> str:
     # Preserve legacy readable recommendation field.
     rec = as_text(report.get("final_recommendation") or decision.get("decision"))
@@ -1286,13 +1588,32 @@ async def analyze_scenario(
         approval_bases.append(
             missing_review_reason or "Essential information must be verified before acting."
         )
-    has_missing = bool(evidence.missing)
+    selected_risks = _selected_option_risks(decision, analysis_data)
+    material_risks = [
+        risk for risk in selected_risks
+        if as_text(risk.get("severity")).casefold() in {"high", "critical"}
+        or as_text(risk.get("impact")).casefold() in {"high", "critical"}
+    ]
+    if material_risks:
+        requires_approval = True
+        risk_names = _dedupe([as_text(risk.get("risk")) for risk in material_risks])
+        approval_bases.append(
+            "The selected option carries material risk requiring an accountable human review"
+            + (f": {', '.join(risk_names[:3])}." if risk_names else ".")
+        )
+    if evidence.contradictions:
+        requires_approval = True
+        approval_bases.append(
+            "Conflicting evidence must be reconciled before implementation."
+        )
     if (
         is_informational_request(scenario)
         and not critical
         and not agent_errors
         and not mandatory_reason
         and not missing_requires_review
+        and not material_risks
+        and not evidence.contradictions
     ):
         requires_approval = False
         approval_reason = None
@@ -1307,8 +1628,53 @@ async def analyze_scenario(
 
     # ensure report exists
     if not report:
-        report = _normalize_report({}, decision, planning)
+        report = _normalize_report({}, decision, planning, context)
         context["response"] = report
+    if requires_approval:
+        if not approval_reason:
+            approval_reason = (
+                "Human approval is required before implementation because material risk or uncertainty remains."
+            )
+        decision["human_review_required"] = True
+        decision["human_review_reason"] = approval_reason
+        decision["decision_status"] = "pending_human_review"
+        if decision.get("decision_outcome") == "final":
+            decision["decision_outcome"] = "conditional"
+        draft_decision = as_text(
+            decision.get("decision") or decision.get("selected_option")
+        )
+        report["human_review"] = f"YES - {approval_reason}"
+        report["final_recommendation"] = (
+            f"Conditional pending human review: {draft_decision}"
+            if draft_decision
+            else "Conditional pending human review: complete the missing agent analysis before acting."
+        )
+        report["executive_summary"] = as_text(
+            report.get("executive_summary"),
+            "A decision draft is available but requires human review before implementation.",
+        )
+    else:
+        decision["human_review_required"] = False
+        decision["human_review_reason"] = "None"
+        if decision.get("decision_outcome") == "final":
+            decision["decision_status"] = "ready_for_implementation"
+        report["human_review"] = "NO - Human review is not required for this action."
+
+    # Keep persisted/returned agent outputs aligned with the final governance
+    # decision, not the model's earlier unreviewed draft.
+    context["decision"] = decision
+    context["response"] = report
+    for index, result in enumerate(agent_results):
+        if result.id == "decision" and result.status == "completed":
+            agent_results[index] = result.model_copy(update={
+                "analysis": _render_decision(decision),
+                "structured": decision,
+            })
+        elif result.id == "response" and result.status == "completed":
+            agent_results[index] = result.model_copy(update={
+                "analysis": _render_report(report),
+                "structured": report,
+            })
     # Legacy-compatible recommendation text (kept readable and includes key fields).
     recommendation = _render_for_role("response", report) if report else _final_recommendation_text(report, decision)
 
@@ -1318,28 +1684,85 @@ async def analyze_scenario(
 
     # Deterministic ceiling: missing information, agent errors and critical
     # validation issues must never leave a "high" confidence on the dashboard.
-    evidence_conf = _norm_conf(
-        decision.get("evidence_confidence"), "low" if evidence.missing else "medium"
-    )
-    direction_conf = _norm_conf(
-        decision.get("direction_confidence") or decision.get("confidence"), "medium"
-    )
-    confidence_basis = as_list(decision.get("confidence_basis"))
-    degrade_reason = ""
+    evidence_conf = "high"
+    direction_conf = "high"
+    confidence_basis = []
     has_contradictions = bool(evidence.contradictions)
-    if critical or agent_errors or evidence.missing or has_contradictions or mandatory_reason:
+    if not evidence.facts:
         evidence_conf = "low"
-        direction_conf = "low" if (critical or agent_errors) else "medium"
-        degrade_reason = (
-            "Confidence capped: "
-            + ", ".join(filter(None, [
-                "agent/validation error" if (critical or agent_errors) else "",
-                "missing information" if evidence.missing else "",
-                "contradictions" if has_contradictions else "",
-                "high-impact risk" if mandatory_reason else "",
-            ]))
+        confidence_basis.append("No usable scenario facts were extracted.")
+    elif evidence.missing or has_contradictions or not research.get("sources"):
+        evidence_conf = "medium"
+        confidence_basis.append(
+            "Evidence is based on the supplied scenario and has not been independently verified; "
+            "unresolved gaps or lack of external sources limit certainty."
         )
-        confidence_basis = _dedupe(confidence_basis + [degrade_reason])
+    if (
+        critical
+        or agent_errors
+        or evidence.missing
+        or has_contradictions
+        or mandatory_reason
+        or material_risks
+        or requires_approval
+    ):
+        direction_conf = "low" if critical or agent_errors or has_contradictions else "medium"
+        if evidence_conf == "high":
+            evidence_conf = "medium"
+        confidence_basis.append(
+            "Recommendation confidence is limited by "
+            + ", ".join(filter(None, [
+                "agent/validation errors" if (critical or agent_errors) else "",
+                "missing information" if evidence.missing else "",
+                "conflicting evidence" if has_contradictions else "",
+                "material risk" if (material_risks or mandatory_reason) else "",
+                "required human approval" if requires_approval else "",
+            ]))
+            + "."
+        )
+    elif len(analysis_data.get("options", [])) < 3:
+        direction_conf = "medium"
+        confidence_basis.append(
+            "The recommendation has less than three distinct alternatives to compare."
+        )
+    else:
+        confidence_basis.extend([
+            "The scenario provides specific evidence without identified material gaps or contradictions.",
+            "Confidence is an evidence-based qualitative assessment, not a measured accuracy rate.",
+        ])
+    if not research.get("sources"):
+        confidence_basis.append(
+            "No external research sources are connected; user-provided facts remain unverified."
+        )
+    confidence_basis = _dedupe(confidence_basis)
+    if evidence.missing:
+        evidence_conf = "low"
+    if critical or agent_errors:
+        evidence_conf = "low"
+    if critical or agent_errors or has_contradictions:
+        direction_conf = "low"
+    confidence = (
+        "low"
+        if "low" in {evidence_conf, direction_conf}
+        else "medium"
+        if "medium" in {evidence_conf, direction_conf}
+        else "high"
+    )
+    decision["confidence"] = confidence
+    decision["evidence_confidence"] = evidence_conf
+    decision["direction_confidence"] = direction_conf
+    report["confidence"] = confidence
+    for index, result in enumerate(agent_results):
+        if result.id == "decision" and result.status == "completed":
+            agent_results[index] = result.model_copy(update={
+                "analysis": _render_decision(decision),
+                "structured": decision,
+            })
+        elif result.id == "response" and result.status == "completed":
+            agent_results[index] = result.model_copy(update={
+                "analysis": _render_report(report),
+                "structured": report,
+            })
 
     confidence_assessment = ConfidenceAssessment(
         evidence_confidence=evidence_conf,
@@ -1356,9 +1779,7 @@ async def analyze_scenario(
         approval_reason=approval_reason,
         evidence=evidence,
         decision_outcome=as_text(decision.get("decision_outcome"), "conditional"),
-        confidence=_norm_conf(decision.get("confidence"), "medium") if not (
-            critical or agent_errors or has_contradictions or mandatory_reason
-        ) else direction_conf,
+        confidence=confidence,
         report=report,
         validation=deduped,
         agent_statuses=statuses,

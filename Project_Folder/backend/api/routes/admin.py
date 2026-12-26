@@ -17,6 +17,7 @@ from backend.api.schemas.scenarios import (
 )
 from backend.database import get_database
 from backend.quality import combine_quality
+from backend.workflow.scenario_analysis import _render_decision, _render_report
 from db.mongo import StorageError
 from db.repository import scenario_runs
 
@@ -153,6 +154,44 @@ def publish_review(
         recommendation = None
 
     now = datetime.now(timezone.utc)
+    approved_agents: list[dict[str, Any]] | None = None
+    approved_report: dict[str, Any] | None = None
+    if action.action == "approve_ai":
+        approved_agents = [dict(agent) for agent in review.get("agents", [])]
+        approved_report = dict(review.get("report") or {})
+        decision_agent = next(
+            (agent for agent in approved_agents if agent.get("id") == "decision"),
+            None,
+        )
+        if decision_agent and isinstance(decision_agent.get("structured"), dict):
+            decision = dict(decision_agent["structured"])
+            decision["human_review_required"] = False
+            decision["human_review_reason"] = (
+                f"Administrator approval completed by {admin['username']}; "
+                "the recommendation's stated conditions and mitigations still apply."
+            )
+            decision["decision_status"] = "approved_by_human"
+            decision_agent["structured"] = decision
+            decision_agent["analysis"] = _render_decision(decision)
+            if approved_report:
+                approved_report["final_recommendation"] = (
+                    decision.get("decision")
+                    or decision.get("selected_option")
+                    or approved_report.get("final_recommendation", "")
+                )
+                approved_report["human_review"] = (
+                    f"COMPLETED by {admin['username']} at {now.isoformat()}. "
+                    "The recommendation's stated conditions and mitigations still apply."
+                )
+                recommendation = _render_report(approved_report)
+                response_agent = next(
+                    (agent for agent in approved_agents if agent.get("id") == "response"),
+                    None,
+                )
+                if response_agent:
+                    response_agent["structured"] = approved_report
+                    response_agent["analysis"] = _render_report(approved_report)
+
     audit_entry = {
         "action": action.action,
         "actor_id": admin["id"],
@@ -179,6 +218,8 @@ def publish_review(
                 review_status=target_status,
                 reviewed_by_username=admin["username"],
                 reviewed_at=now,
+                agents=approved_agents,
+                report=approved_report,
             )
         except (StorageError, PyMongoError) as error:
             logger.exception("Could not update run history for review %s", review_id)
@@ -203,6 +244,8 @@ def publish_review(
                 "review_action": action.action,
                 "reviewed_by_username": admin["username"],
                 "reviewed_at": now,
+                "requires_approval": False,
+                "approval_reason": "",
             }
             if action.action == "manual" and persisted_rec is not None:
                 run_updates["recommendation"] = persisted_rec
@@ -211,6 +254,10 @@ def publish_review(
                 run_updates["report"] = {}
             elif action.action == "edit_approve" and persisted_rec is not None:
                 run_updates["recommendation"] = persisted_rec
+            if approved_agents is not None and approved_report is not None:
+                run_updates["agents"] = approved_agents
+                run_updates["agent_count"] = len(approved_agents)
+                run_updates["report"] = approved_report
             result = database["scenario_runs"].update_one(
                 {"run_id": run_id},
                 {"$set": run_updates},
@@ -244,6 +291,13 @@ def publish_review(
                 "reviewed_by_username": admin["username"],
                 "reviewed_at": now,
                 "review_action": action.action,
+                "approval_reason": None,
+                "requires_approval": False,
+                **(
+                    {"agents": approved_agents, "report": approved_report}
+                    if approved_agents is not None and approved_report is not None
+                    else {}
+                ),
             },
             "$push": {"audit_log": audit_entry},
         },

@@ -138,6 +138,31 @@ def test_manual_recommendation_hides_ai_report_from_user() -> None:
     assert response.recommendation == "Manual recommendation."
     assert response.agents == []
     assert response.report == {}
+    assert response.requires_approval is False
+    assert response.approval_reason is None
+
+
+def test_human_edited_recommendation_hides_superseded_ai_report() -> None:
+    response = _scenario_response(
+        {
+            "_id": "review-id",
+            "status": "approved",
+            "scenario": "A decision.",
+            "model": "test-model",
+            "final_recommendation": "Administrator-edited recommendation.",
+            "agents": [{"id": "decision", "name": "Decision", "focus": "Decision", "analysis": "AI draft"}],
+            "report": {"final_recommendation": "Superseded AI draft"},
+            "approval_reason": "Needs human approval.",
+            "review_action": "edit_approve",
+        }
+    )
+
+    assert response.recommendation == "Administrator-edited recommendation."
+    assert response.agents == []
+    assert response.report == {}
+    assert response.decision_outcome == "human_edited"
+    assert response.requires_approval is False
+    assert response.approval_reason is None
 
 
 def test_pending_run_masks_draft_recommendation_and_agents() -> None:
@@ -158,6 +183,23 @@ def test_pending_run_masks_draft_recommendation_and_agents() -> None:
     assert "Secret unapproved" not in sanitized["recommendation"]
     assert sanitized["agents"] == []
     assert sanitized["report"] == {}
+
+
+def test_edited_run_history_hides_superseded_ai_outputs() -> None:
+    sanitized = _sanitize_run_for_user(
+        {
+            "review_status": "approved",
+            "review_action": "edit_approve",
+            "recommendation": "Administrator-edited recommendation.",
+            "agents": [{"id": "decision", "name": "Decision", "analysis": "AI draft"}],
+            "report": {"final_recommendation": "Superseded AI draft"},
+        }
+    )
+
+    assert sanitized["recommendation"] == "Administrator-edited recommendation."
+    assert sanitized["agents"] == []
+    assert sanitized["report"] == {}
+    assert sanitized["decision_outcome"] == "human_edited"
 
 
 def test_quality_summary_counts_manual_override_without_reason() -> None:

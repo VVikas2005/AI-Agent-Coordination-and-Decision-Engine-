@@ -208,10 +208,13 @@ def _sanitize_run_for_user(document: dict[str, Any]) -> dict[str, Any]:
         doc["agents"] = []
         doc["report"] = {}
         _hide_unpublished_ai_fields(doc, review_status)
-    elif doc.get("review_action") == "manual":
+    elif doc.get("review_action") in {"manual", "edit_approve"}:
         doc["agents"] = []
         doc["report"] = {}
-        _hide_unpublished_ai_fields(doc, "manual")
+        _hide_unpublished_ai_fields(
+            doc,
+            "human_edited" if doc.get("review_action") == "edit_approve" else "manual",
+        )
     return doc
 
 
@@ -352,6 +355,8 @@ def publish_run_review(
     *,
     review_action: str,
     recommendation: Optional[str] = None,
+    agents: Optional[list[dict[str, Any]]] = None,
+    report: Optional[dict[str, Any]] = None,
     review_status: str = "approved",
     review_note: Optional[str] = None,
     reviewed_by_username: Optional[str] = None,
@@ -376,6 +381,11 @@ def publish_run_review(
         updates["reviewed_by_username"] = reviewed_by_username
     if reviewed_at is not None:
         updates["reviewed_at"] = reviewed_at
+    if agents is not None:
+        updates["agents"] = agents
+        updates["agent_count"] = len(agents)
+    if report is not None:
+        updates["report"] = report
     if review_action == "manual" and recommendation is not None:
         updates["recommendation"] = recommendation
         updates["agents"] = []

@@ -34,6 +34,16 @@ LONG_SCENARIO = (
 )
 
 SCENARIOS = [
+    ("finance", "Quarterly operating costs are increasing while revenue is flat; compare ways to restore a sustainable margin."),
+    ("banking", "A bank's digital account onboarding completion is below target, and identity checks cannot be weakened."),
+    ("healthcare", "A clinic's appointment no-show rate is rising while clinician capacity is fixed; decide how to improve access."),
+    ("e_commerce", "Online carts are abandoned before checkout despite stable site traffic; choose a way to improve completed orders."),
+    ("supply_chain", "A critical component supplier has uncertain delivery timing; compare continuity strategies without assuming a backup exists."),
+    ("inventory", "A retailer has excess stock in some stores and recurring stockouts in others; decide how to rebalance inventory."),
+    ("manufacturing", "Assembly throughput is below plan while quality controls must remain in place; compare corrective approaches."),
+    ("marketing", "Campaign spend is rising while qualified leads are falling; determine how to improve acquisition efficiency."),
+    ("it_operations", "API latency rises during peak periods while the service must remain available; compare operational responses."),
+    ("human_resources", "Employee turnover increased across several teams while headcount is capped; identify practical retention options."),
     ("financial_budget_overrun", "A project budget has overrun by 20 percent and a decision is needed."),
     ("hiring_recruitment", "We must hire two engineers within next month with a fixed salary budget."),
     ("product_launch", "The product launch must ship by 2026-02-01; two marketing options are available."),
@@ -109,6 +119,21 @@ class CategoryClient:
                 "evidence_used": facts[:2],
                 "confidence": "medium",
             },
+            {
+                "name": "Combine verification with a staged response",
+                "description": "Confirm the critical facts while preparing a reversible action that can be activated if a trigger is met.",
+                "benefits": ["Limits delay while preserving the ability to adapt"],
+                "disadvantages": ["Requires coordination and an explicit activation trigger"],
+                "risks": [{"risk": "Preparation consumes owner capacity", "likelihood": "low", "impact": "low", "severity": "low", "mitigation": "Assign an owner and stop condition"}],
+                "prerequisites": ["An accountable owner can confirm the facts"],
+                "dependencies": [],
+                "estimated_cost": "Unknown",
+                "cost_basis": "No cost stated in scenario",
+                "time_required": "Unknown",
+                "feasibility": "Conditional",
+                "evidence_used": facts[:2],
+                "confidence": "medium",
+            },
         ]
 
         if system_prompt.startswith("You are the Planning Agent"):
@@ -158,7 +183,10 @@ class CategoryClient:
                 "selected_option": "Verify and proceed",
                 "decision": "Verify and proceed after confirming the stated facts.",
                 "reason": "It is grounded only in the provided scenario.",
-                "alternatives_considered": [{"name": "Escalate for review", "reason_not_selected": "Slower"}],
+                "alternatives_considered": [
+                    {"name": "Escalate for review", "reason_not_selected": "Slower."},
+                    {"name": "Combine verification with a staged response", "reason_not_selected": "Use only if verification identifies a trigger."},
+                ],
                 "facts_used": facts[:2],
                 "assumptions": [],
                 "missing_information": unknowns,
@@ -210,6 +238,11 @@ def test_category_workflow_is_complete_and_grounded(category: str, scenario: str
     assert not [issue for issue in result.validation if issue.severity == "error"], category
     for section in ("executive_summary", "final_recommendation", "risk_assessment", "assumptions_and_limitations"):
         assert result.report.get(section), f"{category}: missing {section}"
+    assert result.report["root_cause_analysis"], category
+    assert any(
+        cause.casefold().startswith(("possible", "unconfirmed", "unknown"))
+        for cause in result.report["root_cause_analysis"]
+    ), category
     assert "Verify and proceed" in result.report["final_recommendation"], category
     for fact in understanding["facts"][:2]:
         assert fact in result.evidence.facts, f"{category}: fact lost: {fact}"

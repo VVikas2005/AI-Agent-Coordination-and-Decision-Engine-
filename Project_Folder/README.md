@@ -1,8 +1,9 @@
 # AI Agent Coordination & Decision Engine
 
-A local multi-agent decision-support workspace. Planning, Research, and Analysis
-agents independently review a submitted scenario. The Decision Agent considers
-their findings, and the Response Generation Agent returns the final brief.
+A local multi-agent decision-support workspace. The Planning, Research, and
+Analysis agents process a submitted scenario in sequence and pass their
+structured findings forward. The Decision Agent compares their alternatives,
+and the Response Generation Agent returns a governance-aware final brief.
 Users sign in, and decisions the AI flags for review wait for an administrator
 before they are published. Every completed analysis is also stored as long-term
 memory that later analyses can reuse.
@@ -55,6 +56,21 @@ high-impact or irreversible decisions are saved for administrator review. The
 admin can approve the AI draft or publish a manual recommendation; users see
 the result only after it is published.
 
+The workflow requires at least three distinct options for decision scenarios,
+checks that the Decision Agent compares the alternatives and supplies concrete
+next steps, and uses scenario-specific evaluation criteria when the Planning
+Agent does not provide them. Missing facts are deduplicated and paired with
+their decision impact, verification action, owner to assign, and priority.
+Selected-option risks, unresolved contradictions, critical gaps, agent errors,
+and validation errors can force human approval. A pending recommendation is
+marked conditional and is not described as implementation-ready.
+
+Confidence is a qualitative assessment based on evidence completeness,
+contradictions, verification limits, and decision risks; it is not a measured
+accuracy score. The Research Agent cannot access external research services:
+model-generated citations are discarded, supplied facts remain user-provided,
+and internal memory is historical context rather than current evidence.
+
 ## Data storage
 
 Every completed analysis is saved to MongoDB in the `agent_engine` database,
@@ -105,3 +121,17 @@ History API:
 The API returns each agent's output and the Response Generation Agent's final
 recommendation. The Research Agent identifies evidence and information to
 verify; external research tools are not currently connected.
+
+## Tests
+
+Run the API workflow and governance regressions, including mocked business
+scenarios in finance, banking, healthcare, e-commerce, supply chain, inventory,
+manufacturing, marketing, IT operations, and human resources:
+
+```powershell
+python -m pytest backend/tests/test_scenario_analysis.py backend/tests/test_scenario_categories.py backend/tests/test_review_assessment.py backend/tests/test_governance_regressions.py backend/tests/test_ollama_client.py backend/tests/test_security.py -q
+```
+
+These mocked tests verify pipeline behavior and safeguards, not live-model
+accuracy. External research and outcome-based accuracy evaluation remain
+unavailable until connected sources and a labeled evaluation set are provided.

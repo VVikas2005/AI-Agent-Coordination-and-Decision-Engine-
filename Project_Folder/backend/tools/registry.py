@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from backend.tools.budget import check_budget
 from backend.tools.deadline import check_deadline
 from backend.tools.score_options import score_options
 from db.mongo import StorageError
@@ -63,6 +64,12 @@ _SPECS = (
         func=check_deadline,
     ),
     ToolSpec(
+        name="check_budget",
+        description="Compare an option's cost with the budget, in one currency.",
+        allowed_agents=frozenset({"analysis"}),
+        func=check_budget,
+    ),
+    ToolSpec(
         name="score_options",
         description="Rank options against weighted criteria.",
         allowed_agents=frozenset({"analysis"}),
@@ -96,6 +103,25 @@ def call_tool(agent_id: str, name: str, **kwargs: Any) -> ToolCallResult:
         if set(kwargs) != {"options", "criteria", "constraints"}:
             return _failure(name, agent_id, "Invalid tool arguments.", started)
         outcome = score_options(**kwargs)
+        if not outcome["success"]:
+            return _failure(name, agent_id, outcome["error"], started)
+        duration_ms = _duration_ms(started)
+        logger.info(
+            "Agent tool completed: agent=%s tool=%s duration_ms=%d",
+            agent_id,
+            name,
+            duration_ms,
+        )
+        return ToolCallResult(
+            tool_name=name,
+            success=True,
+            data=outcome["data"],
+            duration_ms=duration_ms,
+        )
+    if name == "check_budget":
+        if set(kwargs) != {"cost", "budget"}:
+            return _failure(name, agent_id, "Invalid tool arguments.", started)
+        outcome = check_budget(**kwargs)
         if not outcome["success"]:
             return _failure(name, agent_id, outcome["error"], started)
         duration_ms = _duration_ms(started)

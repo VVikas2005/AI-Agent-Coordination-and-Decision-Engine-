@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from backend.tools.budget import check_budget
 from backend.tools.deadline import check_deadline
+from backend.tools.orders import get_order_status
 from backend.tools.score_options import score_options
 from db.mongo import StorageError
 from db.repository import scenario_runs
@@ -62,6 +63,12 @@ _SPECS = (
         description="Check whether work taking some days finishes by a deadline.",
         allowed_agents=frozenset({"analysis"}),
         func=check_deadline,
+    ),
+    ToolSpec(
+        name="get_order_status",
+        description="Look up a SIMULATED order. Sample data, not a live system.",
+        allowed_agents=frozenset({"response"}),
+        func=get_order_status,
     ),
     ToolSpec(
         name="check_budget",
@@ -122,6 +129,25 @@ def call_tool(agent_id: str, name: str, **kwargs: Any) -> ToolCallResult:
         if set(kwargs) != {"cost", "budget"}:
             return _failure(name, agent_id, "Invalid tool arguments.", started)
         outcome = check_budget(**kwargs)
+        if not outcome["success"]:
+            return _failure(name, agent_id, outcome["error"], started)
+        duration_ms = _duration_ms(started)
+        logger.info(
+            "Agent tool completed: agent=%s tool=%s duration_ms=%d",
+            agent_id,
+            name,
+            duration_ms,
+        )
+        return ToolCallResult(
+            tool_name=name,
+            success=True,
+            data=outcome["data"],
+            duration_ms=duration_ms,
+        )
+    if name == "get_order_status":
+        if set(kwargs) != {"order_id"}:
+            return _failure(name, agent_id, "Invalid tool arguments.", started)
+        outcome = get_order_status(**kwargs)
         if not outcome["success"]:
             return _failure(name, agent_id, outcome["error"], started)
         duration_ms = _duration_ms(started)

@@ -297,6 +297,24 @@ def test_evidence_missing_deduplicates_rich_and_plain_variants() -> None:
     assert _dedupe_missing_items(items) == ["Confirmed supplier ETA"]
 
 
+def test_generic_meta_labels_are_not_treated_as_missing_information() -> None:
+    context = {"understanding": build_scenario_understanding(SUPPLIER_DELAY), "planning": {"stakeholders": []}}
+    ready, _ = _normalize_research({
+        "known_evidence": [],
+        "missing_information": [
+            {"item": "Explicit facts", "priority": "critical"},
+            {"item": "Budget amount", "priority": "critical"},
+            {"item": "Stakeholders", "priority": "critical"},
+            {"item": "Confirmed supplier ETA", "priority": "critical"},
+        ],
+    }, SUPPLIER_DELAY, context)
+    names = [m["item"] for m in ready["missing_information"]]
+    assert "Explicit facts" not in names
+    assert "Budget amount" not in names
+    assert "Stakeholders" not in names
+    assert any("ETA" in name for name in names)
+
+
 def test_canonical_delay_gaps_do_not_share_verification_outcomes() -> None:
     context = {"understanding": build_scenario_understanding(SUPPLIER_DELAY), "planning": {"stakeholders": []}}
     ready, _ = _normalize_research({"known_evidence": [], "missing_information": []}, SUPPLIER_DELAY, context)

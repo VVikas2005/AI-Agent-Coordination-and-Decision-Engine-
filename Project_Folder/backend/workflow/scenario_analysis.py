@@ -280,7 +280,12 @@ def _normalize_missing_information(
             why = how = owner = ""
             priority = "medium"
         key = _dedupe_key(name)
-        if not key or _EMPTY_STATE_CUE.match(name) or key in seen:
+        if (
+            not key
+            or _EMPTY_STATE_CUE.match(name)
+            or key in _GENERIC_MISSING_LABELS
+            or key in seen
+        ):
             continue
         seen.add(key)
         result.append({
@@ -319,6 +324,13 @@ def _normalize_unverified_claims(raw_claims: Any) -> list[dict[str, str]]:
 
 _GENERIC_WHY = "Needed to judge whether the proposed action is safe and feasible before committing."
 _GENERIC_HOW = "Confirm with the responsible owner using primary records or written confirmation."
+_GENERIC_MISSING_LABELS = {
+    "explicit facts", "known facts", "facts", "scenario facts", "constraints",
+    "mandatory constraints", "time constraints", "budget amount", "budget",
+    "deadline", "objective", "stakeholders", "affected stakeholders",
+    "decision type", "scenario", "summary", "primary objective",
+    "resources", "risks", "success criteria", "known information",
+}
 
 
 _LIMITATION_DISCARD_CUE = re.compile(

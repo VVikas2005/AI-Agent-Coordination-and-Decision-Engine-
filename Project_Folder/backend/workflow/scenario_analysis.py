@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import json
 import logging
 import re
@@ -1455,7 +1455,7 @@ def _build_user_prompt(role: AgentRole, scenario: str, context: dict[str, Any], 
 
 async def _call_json(role: AgentRole, scenario: str, context: dict[str, Any], memory_context: str, client: ChatClient, correction: str = "") -> dict[str, Any]:
     user_prompt = _build_user_prompt(role, scenario, context, memory_context, correction)
-    num_predict = 900 if role.id in {"analysis", "response", "research"} else 650
+    num_predict = 1400 if role.id == "response" else (900 if role.id in {"analysis", "research"} else 650)
     try:
         raw = await client.chat(system_prompt=role.system_prompt, user_prompt=user_prompt, num_predict=num_predict)
     except OllamaOutputLimitError:
@@ -1470,6 +1470,12 @@ async def _call_json(role: AgentRole, scenario: str, context: dict[str, Any], me
             raw2 = await client.chat(system_prompt=role.system_prompt, user_prompt=repair_prompt + "\nVery compact JSON only.", num_predict=num_predict * 2)
         parsed = extract_json_object(raw2)
         if parsed is None:
+            if role.id == "response":
+                logger.warning(
+                    "Response agent returned invalid JSON after repair; falling back to upstream context: scenario_id=%s",
+                    (context.get("understanding") or {}).get("scenario_id", ""),
+                )
+                return {"_raw_text": _clean_markdown(raw2 or raw)}
             logger.error(
                 "Agent returned invalid JSON after repair: agent=%s scenario_id=%s",
                 role.id,

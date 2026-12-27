@@ -31,7 +31,7 @@ jobs:
           expected_tree="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$REPO/commits/$SHA" | jq -r '.commit.tree.sha')"
           echo "Expected tree: $expected_tree"
-          for i in $(seq 1 45); do
+          for i in $(seq 1 120); do
             actual_tree="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
               'https://api.github.com/repos/kavyagudiwada/Development-of-Enterprise-Workflow-Platform-with-Decision-Automation-system/commits/Main' \
               | jq -r '.commit.tree.sha')"

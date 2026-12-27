@@ -24,7 +24,7 @@ services:
         value: "10000"
       # Cloud-reachable Ollama endpoint (e.g. Ollama Cloud, GPU server, or Cloudflare Tunnel).
       - key: OLLAMA_BASE_URL
-        value: https://lived-automobile-departure-nasa.trycloudflare.com
+        sync: false
       # Optional bearer token for Ollama Cloud or an authenticating reverse proxy.
       - key: OLLAMA_API_KEY
         sync: false

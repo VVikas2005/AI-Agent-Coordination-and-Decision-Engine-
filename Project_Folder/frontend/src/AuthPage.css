@@ -324,6 +324,11 @@
   cursor: pointer;
 }
 
+.au-link-note {
+  color: var(--au-muted);
+  font-size: 11px;
+}
+
 .au-link {
   padding: 0;
   border: 0;

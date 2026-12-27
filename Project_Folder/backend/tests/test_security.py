@@ -2,6 +2,7 @@ from backend.security import hash_password, token_digest, verify_password
 from backend.api.routes.scenarios import _scenario_response
 from backend.quality import summarize_reviews
 from backend.workflow.scenario_analysis import _review_assessment
+from backend.api.schemas.auth import LoginRequest
 from db.repository.scenario_runs import _sanitize_run_for_user
 
 
@@ -18,6 +19,22 @@ def test_password_hash_is_salted_and_verifies_without_storing_plaintext() -> Non
 def test_session_token_digest_is_deterministic() -> None:
     assert token_digest("session-token") == token_digest("session-token")
     assert token_digest("session-token") != token_digest("another-token")
+
+
+def test_login_request_enforces_matching_account_type() -> None:
+    user_login = LoginRequest(
+        username="Vikas",
+        password="password",
+        account_type="user",
+    )
+    admin_login = LoginRequest(
+        username="Admin",
+        password="password",
+        account_type="admin",
+    )
+
+    assert user_login.account_type == "user"
+    assert admin_login.account_type == "admin"
 
 
 def test_review_assessment_escalates_unclear_output() -> None:

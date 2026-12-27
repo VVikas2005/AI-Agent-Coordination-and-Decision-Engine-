@@ -300,3 +300,106 @@ def test_ollama_infrastructure_error_is_not_swallowed() -> None:
 
     with pytest.raises(OllamaUnavailable):
         asyncio.run(analyze_scenario("A supplier is late.", UnavailableClient()))
+
+
+TEN_DOMAIN_GENERALIZATION_SCENARIOS = [
+    ("finance", "A finance team is deciding whether to reduce cash reserves to fund a 120000 unit investment."),
+    ("banking", "A bank sees unusual account activity and must decide whether to temporarily restrict transfers."),
+    ("healthcare", "A hospital must choose how to reduce emergency-room wait times without compromising patient safety."),
+    ("e-commerce", "An e-commerce store has an unresolved checkout failure and customers cannot complete purchases."),
+    ("supply_chain", "A supply-chain manager must respond to a two-week delay for a critical component."),
+    ("inventory", "Inventory records show a possible 20 percent stock discrepancy across three warehouses."),
+    ("manufacturing", "A manufacturing line has recurring defects and must choose a containment and correction strategy."),
+    ("marketing", "A marketing team must allocate a fixed campaign budget between two customer segments."),
+    ("it_operations", "IT operations has repeated API outages and needs a containment and long-term reliability plan."),
+    ("human_resources", "Human resources must redesign hiring for two critical engineering roles within a fixed deadline."),
+]
+
+
+@pytest.mark.parametrize(("domain", "scenario"), TEN_DOMAIN_GENERALIZATION_SCENARIOS)
+def test_ten_domain_generalization_pipeline(domain: str, scenario: str) -> None:
+    client = CategoryClient(scenario)
+    result = asyncio.run(analyze_scenario(scenario, client))
+
+    analysis = next(agent.structured for agent in result.agents if agent.id == "analysis")
+    planning = next(agent.structured for agent in result.agents if agent.id == "planning")
+
+    assert len(analysis["options"]) >= 3, domain
+    assert analysis["root_causes"], domain
+    assert any("Confirmed" in cause or "confirmed" in cause for cause in analysis["root_causes"]), domain
+    assert planning["evaluation_criteria"], domain
+    assert sum(float(item["weight"]) for item in planning["evaluation_criteria"]) == pytest.approx(1.0), domain
+    assert result.report["final_recommendation"], domain
+    assert not [issue for issue in result.validation if issue.severity == "error"], domain
+
+
+FIFTEEN_REQUESTED_SCENARIOS = [
+    "A supplier increased component prices by an unspecified amount and the contract renewal is due.",
+    "A bank must improve loan application processing time without weakening credit controls.",
+    "A hospital needs to reduce appointment wait times while preserving clinical scheduling priorities.",
+    "Employee turnover is increasing in a critical team; retention targets and exit-cause data are incomplete.",
+    "IT infrastructure downtime is recurring and customers are unable to complete transactions.",
+    "Inventory shortages are affecting the highest-selling products with unknown supplier lead times.",
+    "Manufacturing defect rates are increasing and the production line may require containment.",
+    "A marketing team must allocate a fixed budget across channels whose return is unknown.",
+    "A customer support center is considering automation during repeated staffing shortages.",
+    "A retailer is deciding whether to expand into a second location with an unknown upfront investment.",
+    "A cybersecurity incident is affecting customer accounts and potential unauthorized access is unconfirmed.",
+    "A logistics business has delivery delays and the exact delay causes are not yet known.",
+    "A small business has a cash-flow gap and must decide whether to defer payments or obtain financing.",
+    "Customer dissatisfaction and product returns are rising; the main defect or service cause is unclear.",
+    "The technology team must compare upgrading core systems against maintaining the existing platform.",
+]
+
+
+@pytest.mark.parametrize("scenario", FIFTEEN_REQUESTED_SCENARIOS)
+def test_fifteen_requested_business_scenarios(scenario: str) -> None:
+    client = CategoryClient(scenario)
+    result = asyncio.run(analyze_scenario(scenario, client))
+
+    assert len(result.agents) == 5
+    assert all(agent.status == "completed" for agent in result.agents)
+    analysis = next(agent.structured for agent in result.agents if agent.id == "analysis")
+    assert len(analysis["options"]) >= 3
+    assert analysis["root_causes"]
+    assert result.report["final_recommendation"]
+    assert not [issue for issue in result.validation if issue.severity == "error"]
+
+    research = next(agent.structured for agent in result.agents if agent.id == "research")
+    assert "known_evidence" in research
+    assert "constraints" in research
+    assert "evidence_confidence" in research
+    assert research["evidence_confidence"] in {"high", "medium", "low"}
+
+
+@pytest.mark.parametrize(
+    ("scenario", "domain"),
+    [
+        ("Supplier price increased but the replacement cost and contract terms are unknown.", "supply_chain"),
+        ("Checkout failures are increasing and the payment gateway root cause is unknown.", "ecommerce"),
+        ("Customers are receiving unresolved support responses and product return volumes are rising.", "customer_service"),
+        ("The department must cut operating cost without reducing legally required controls.", "budget"),
+        ("Employee productivity dropped and exit interview evidence is unavailable.", "workforce"),
+        ("A security incident indicates possible unauthorized access but scope is unconfirmed.", "cybersecurity"),
+        ("A product launch date may be moved due to uncertain market demand.", "market_entry"),
+        ("A legacy system migration may affect uptime and the cutover cost is unknown.", "technology"),
+        ("Expansion requires investment, but revenue and approval limits are unknown.", "investment"),
+        ("An operational outage affects continuity and the recovery owner is not identified.", "business_continuity"),
+        ("Conflicting reports say the same incident was caused by staff or system error.", "conflicting_evidence"),
+        ("Urgent action is required, but no financial or technical evidence is available.", "high_uncertainty"),
+    ],
+)
+def test_scenario_independent_structured_decision_fields(scenario: str, domain: str) -> None:
+    client = CategoryClient(scenario)
+    result = asyncio.run(analyze_scenario(scenario, client))
+    analysis = next(agent.structured for agent in result.agents if agent.id == "analysis")
+    decision = next(agent.structured for agent in result.agents if agent.id == "decision")
+
+    assert analysis["root_cause_hypotheses"], domain
+    assert "financial_analysis" in analysis
+    assert isinstance(analysis["success_metrics"], list)
+    assert isinstance(analysis["rollback_plan"], list)
+    assert isinstance(analysis["reassessment_triggers"], list)
+    assert isinstance(decision["success_metrics"], list)
+    assert decision["human_review_level"] in {"required", "recommended", "not_required"}
+    assert result.report["human_review_level"] in {"required", "recommended", "not_required"}

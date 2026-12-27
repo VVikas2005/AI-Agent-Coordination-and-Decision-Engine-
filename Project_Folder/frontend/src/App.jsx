@@ -23,7 +23,7 @@ import {
   getExecutiveSections,
   getRiskSummary,
 } from "./WorkspaceVisuals";
-import { apiRequest, UNAUTHORIZED_EVENT } from "./api";
+import { API_BASE_URL, apiRequest, UNAUTHORIZED_EVENT } from "./api";
 
 const AGENT_DETAILS = {
   planning: {
@@ -75,11 +75,7 @@ function errorMessage(error) {
 }
 
 function readStoredToken() {
-  return (
-    window.localStorage.getItem("accessToken") ||
-    window.sessionStorage.getItem("accessToken") ||
-    ""
-  );
+  return window.sessionStorage.getItem("accessToken") || "";
 }
 
 function clearStoredToken() {
@@ -184,12 +180,12 @@ function MiniBarChart({ items, ariaLabel, color = "#4f9376" }) {
 
 function BrandMark({ subtitle }) {
   return (
-    <a className="brand" href="#" aria-label="Decision Engine home">
+    <a className="brand" href="#" aria-label="CogniDecision home">
       <span className="brand-mark" aria-hidden="true">
-        D
+        <img src="/favicon.svg" alt="" />
       </span>
       <span className="brand-name">
-        <strong>Decision Engine</strong>
+        <strong>CogniDecision</strong>
         <span>{subtitle}</span>
       </span>
     </a>
@@ -244,10 +240,40 @@ function App() {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
   }, []);
 
-  function handleAuthenticated(session, remember = true) {
+  useEffect(() => {
+    if (!token) return undefined;
+
+    function signOutWhenTabCloses() {
+      clearStoredToken();
+      try {
+        fetch(`${API_BASE_URL}/api/auth/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          keepalive: true,
+        }).catch(() => undefined);
+      } catch {
+        // Closing the tab does not require a best-effort logout to block.
+      }
+    }
+
+    window.addEventListener("pagehide", signOutWhenTabCloses);
+    return () => window.removeEventListener("pagehide", signOutWhenTabCloses);
+  }, [token]);
+
+  useEffect(() => {
+    function handleRestoredPage(event) {
+      if (event.persisted) {
+        clearStoredToken();
+        window.location.reload();
+      }
+    }
+    window.addEventListener("pageshow", handleRestoredPage);
+    return () => window.removeEventListener("pageshow", handleRestoredPage);
+  }, []);
+
+  function handleAuthenticated(session, _remember = false) {
     clearStoredToken();
-    const storage = remember ? window.localStorage : window.sessionStorage;
-    storage.setItem("accessToken", session.access_token);
+    window.sessionStorage.setItem("accessToken", session.access_token);
     setToken(session.access_token);
     setCurrentUser(session.user);
     setAuthMessage("");
@@ -1475,7 +1501,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         )}
 
         <footer className="footer">
-          <span>AI Agent Coordination &amp; Decision Engine</span>
+          <span>CogniDecision — AI Decision Engine</span>
           <span>Decision support only. Verify critical assumptions.</span>
         </footer>
       </main>

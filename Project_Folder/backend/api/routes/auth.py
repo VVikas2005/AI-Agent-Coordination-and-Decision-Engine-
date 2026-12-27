@@ -319,6 +319,17 @@ def login(
             detail="Invalid username or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    account_type = request.account_type
+    actual_role = str(user.get("role") or "user")
+    if actual_role != account_type:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Administrator credentials are only valid in the Administrator sign-in."
+                if account_type == "user"
+                else "Use the User sign-in for a non-administrator account."
+            ),
+        )
     return _create_session(database, user)
 
 
@@ -329,6 +340,12 @@ def login_with_google(
 ) -> LoginResponse:
     identity = _verify_google_credential(request.credential)
     user = _find_or_create_google_user(database, identity)
+    actual_role = str(user.get("role") or "user")
+    if actual_role != request.account_type:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sign in using the account type that matches this Google account.",
+        )
     return _create_session(database, user)
 
 

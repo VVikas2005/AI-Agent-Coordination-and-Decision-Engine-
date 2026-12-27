@@ -80,7 +80,6 @@ export default function ReportDetails({ result }) {
   const analysis = agents.find((a) => a.id === "analysis")?.structured || {};
   const decision = agents.find((a) => a.id === "decision")?.structured || {};
   const planning = agents.find((a) => a.id === "planning")?.structured || {};
-  const research = agents.find((a) => a.id === "research")?.structured || {};
   const matrix = analysis.decision_matrix;
   const options = analysis.options || [];
   const validation = result?.validation || [];
@@ -216,6 +215,24 @@ export default function ReportDetails({ result }) {
         </div>
         {report.human_review ? <p className="report-note"><span className="report-k">Human review:</span> {report.human_review}</p> : null}
         {report.final_conclusion ? <p className="report-note"><span className="report-k">Final conclusion:</span> {report.final_conclusion}</p> : null}
+      </Section>
+
+      <Section label="12" title="Implementation controls">
+        {report.financial_and_operational_impact ? (
+          <p><span className="report-k">Financial / operational impact:</span> {report.financial_and_operational_impact}</p>
+        ) : null}
+        {report.rollback_plan?.length ? <><p className="report-k">Rollback plan</p><List items={report.rollback_plan} /></> : null}
+        {report.reassessment_triggers?.length ? <><p className="report-k">Reassessment triggers</p><List items={report.reassessment_triggers} /></> : null}
+        {report.success_metrics?.length ? (
+          <>
+            <p className="report-k">Success metrics</p>
+            <List items={report.success_metrics.map((metric) => (
+              `${metric.metric}: baseline=${metric.baseline || "Not measured"}; target=${metric.target || "Not set"}; method=${metric.method || "To be defined"}; frequency=${metric.frequency || "To be defined"}; owner=${metric.owner || "Unassigned"}`
+            ))} />
+          </>
+        ) : null}
+        {report.agent_disagreements?.length ? <><p className="report-k">Unresolved agent disagreements</p><List items={report.agent_disagreements} /></> : null}
+        {report.human_review_level ? <p className="report-note"><span className="report-k">Approval level:</span> {report.human_review_level}</p> : null}
       </Section>
 
       {validation.length > 0 ? (

@@ -51,6 +51,11 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         status=status_value,
         scenario=review["scenario"],
         model=review["model"],
+        model_usage=(
+            review.get("model_usage") or {}
+            if show_ai_outputs
+            else {}
+        ),
         recommendation=review["final_recommendation"] if approved else None,
         agents=review["agents"] if show_ai_outputs else [],
         # Status is authoritative; a stale requires_approval flag cannot
@@ -186,6 +191,7 @@ async def analyze_scenario_route(
             request.scenario,
             ollama_client,
             past_runs=relevant_runs,
+            customer_id=user["id"],
         )
     except OllamaUnavailable as error:
         raise HTTPException(
@@ -232,6 +238,7 @@ async def analyze_scenario_route(
         "username": user["username"],
         "scenario": analysis.scenario,
         "model": analysis.model,
+        "model_usage": getattr(analysis, "model_usage", {}),
         "draft_recommendation": analysis.recommendation,
         "final_recommendation": final_recommendation,
         "agents": [agent.model_dump() for agent in analysis.agents],

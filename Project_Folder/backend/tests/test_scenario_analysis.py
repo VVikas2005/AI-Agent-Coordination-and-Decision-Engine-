@@ -12,6 +12,7 @@ from backend.workflow.json_utils import extract_json_object
 from backend.workflow.scenario_analysis import (
     _missing_information_requires_review,
     _normalize_decision,
+    _normalize_research,
     _normalize_report,
     _review_assessment,
     analyze_scenario,
@@ -42,6 +43,18 @@ class FakeChatClient:
         if "Response Generation Agent" in system_prompt:
             return '{"executive_summary":"Verify supplier ETA and stock before spending.","original_objective":"Handle the supplier delay.","planning_summary":"Planning framed the decision and missing facts.","research_summary":"Research identified missing ETA/stock evidence.","evidence_and_sources":["Scenario only; no external sources connected."],"missing_information":["Confirmed ETA","Current stock"],"alternatives_comparison":"Verifying facts first is lower risk than switching immediately.","decision_matrix_summary":"Verification option scored highest on feasibility/risk.","risk_assessment":"Switching now has unknown cost/availability risk.","final_recommendation":"Confirm supplier ETA and current stock before committing to a backup supplier.","decision_justification":"Critical facts are missing.","rejected_alternatives":["Switch supplier now: cost and availability unknown."],"implementation_roadmap":["Contact supplier for ETA.","Check stock against demand."],"contingency_plan":["If shortage confirmed, request backup quote."],"assumptions_and_limitations":["No external research was performed.","Cost unknown."],"human_review":"YES - Critical ETA and stock information is missing.","final_conclusion":"Verify first, then act on confirmed shortage.","confidence":"medium"}'
         return "{}"
+
+
+def test_research_and_analysis_prompts_require_evidence_grounding() -> None:
+    roles = {role.id: role for role in AGENT_ROLES}
+    research_prompt = roles["research"].system_prompt
+    analysis_prompt = roles["analysis"].system_prompt
+
+    assert "Do not infer" in research_prompt or "Never turn" in research_prompt
+    assert "Do not fabricate" in research_prompt
+    assert "Do not convert assumptions or unknowns into facts" in analysis_prompt
+    assert "zero unsupported numbers" in analysis_prompt
+    assert "generic alternatives" in analysis_prompt
 
 
 def test_scenario_coordinates_agents_and_passes_context() -> None:
@@ -103,6 +116,107 @@ def test_scenario_request_rejects_whitespace_only_input() -> None:
 def test_scenario_request_trims_surrounding_whitespace() -> None:
     request = ScenarioAnalysisRequest(scenario="  Evaluate this decision.  ")
     assert request.scenario == "Evaluate this decision."
+
+
+def test_decision_rejects_action_prohibited_by_mandatory_constraint() -> None:
+    decision = _normalize_decision(
+        {
+            "decision_outcome": "final",
+            "selected_option": "Hire additional staff",
+            "decision": "Hire additional staff to reduce checkout queues.",
+            "human_review_required": False,
+        },
+        planning={
+            "mandatory_constraints": ["Cannot hire additional staff"],
+            "constraints": ["Cannot hire additional staff"],
+        },
+        analysis={
+            "options": [
+                {"name": "Verification and containment"},
+                {"name": "Staged hybrid"},
+            ]
+        },
+    )
+
+    assert decision["decision_outcome"] == "conditional"
+    assert "hire" not in decision["decision"].lower()
+    assert "Staged hybrid" in decision["selected_option"]
+
+
+def test_research_normalization_preserves_universal_evidence_schema() -> None:
+    understanding = build_scenario_understanding(
+        "Budget is 50000 units. The supplier deadline is next month."
+    )
+    research = _normalize_research(
+        {
+            "known_evidence": ["Budget is 50000 units."],
+            "constraints": ["The deadline is next month."],
+            "missing_information": [
+                {
+                    "item": "Confirmed supplier capacity",
+                    "why": "It determines whether the supplier can meet demand",
+                    "verify": "Request a signed capacity statement",
+                    "owner": "Procurement",
+                    "priority": "high",
+                    "alternative": "Switch supplier",
+                    "evidence_expected": "Written capacity confirmation",
+                },
+                {
+                    "item": "Confirmed supplier capacity",
+                    "why": "Duplicate",
+                    "verify": "Duplicate",
+                    "owner": "Procurement",
+                    "priority": "high",
+                },
+            ],
+            "research_findings": [
+                {
+                    "finding": "A shortage may occur",
+                    "evidence_status": "inferred",
+                    "evidence_basis": "Logical implication from the delivery uncertainty",
+                    "confidence": "medium",
+                }
+            ],
+            "verification_actions": [
+                {
+                    "what": "Confirm supplier capacity",
+                    "why": "Avoid selecting an infeasible supplier",
+                    "how": "Ask Procurement for a written statement",
+                    "owner": "Procurement",
+                    "priority": "high",
+                    "affects_alternative": "Switch supplier",
+                    "expected_result": "Capacity confirmation",
+                }
+            ],
+            "assumptions": ["Supplier capacity remains constant"],
+            "contradictions": [],
+            "sources": [],
+            "risks": [
+                {
+                    "risk": "A confirmed capacity shortfall",
+                    "risk_type": "operational",
+                    "likelihood": "unknown",
+                    "impact": "high",
+                }
+            ],
+            "evidence_confidence": "medium",
+            "research_limitations": "No external research connected.",
+        },
+        planning={
+            "explicit_facts": ["Budget is 50000 units."],
+            "constraints": ["The supplier deadline is next month."],
+        },
+        understanding=understanding,
+    )
+
+    assert "Budget is 50000 units." in research["known_evidence"]
+    assert "The supplier deadline is next month." in research["known_evidence"]
+    assert "The supplier deadline is next month." in research["constraints"]
+    assert len(research["missing_information"]) == 1
+    assert research["missing_information"][0]["affects_alternative"] == "Switch supplier"
+    assert research["research_findings"][0]["evidence_status"] == "inferred"
+    assert research["verification_actions"][0]["owner"] == "Procurement"
+    assert research["evidence_confidence"] == "medium"
 
 
 def test_ollama_retries_once_with_a_larger_output_limit() -> None:

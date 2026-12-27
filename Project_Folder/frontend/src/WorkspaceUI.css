@@ -5,6 +5,9 @@
    ========================================================================== */
 
 .ws-shell {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   --ws-bg: #0b1913;
   --ws-nav: #10221a;
   --ws-card: #15291f;
@@ -320,9 +323,13 @@
   align-items: start;
   gap: 22px;
   grid-template-columns: minmax(360px, 0.88fr) minmax(480px, 1.24fr);
+  min-width: 0;
 }
 
 .ws-shell .workspace-grid .panel {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border: 1px solid var(--ws-border);
   border-radius: 14px;
   background:
@@ -808,6 +815,8 @@
 
 .ws-shell .ws-pipeline-wrap {
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   padding: 18px 18px 16px;
   border: 1px solid var(--ws-border);
   border-radius: 11px;
@@ -1027,12 +1036,16 @@
   font-size: 11px;
   font-weight: 600;
   line-height: 1.25;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .ws-shell .ws-stage-focus {
   color: rgba(163, 181, 170, 0.66);
   font-size: 9.5px;
   line-height: 1.35;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .ws-shell .ws-stage-status {
@@ -1496,6 +1509,8 @@
   color: var(--ws-muted);
   font-size: 12px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .ws-shell .ws-risk-assessment {
@@ -1747,6 +1762,61 @@
 .ws-shell .report-block {
   border-color: var(--ws-border);
   background: rgba(11, 25, 19, 0.52);
+}
+
+.ws-shell .report-details,
+.ws-shell .report-head,
+.ws-shell .report-block,
+.ws-shell .report-grid,
+.ws-shell .report-split,
+.ws-shell .ws-executive-grid,
+.ws-shell .ws-executive-section,
+.ws-shell .ws-decision-summary,
+.ws-shell .recommendation-card,
+.ws-shell .memory-reference {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ws-shell .report-details p,
+.ws-shell .report-details li,
+.ws-shell .report-details td,
+.ws-shell .ws-decision-summary p,
+.ws-shell .recommendation-card p,
+.ws-shell .ws-executive-section li,
+.ws-shell .memory-reference {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.ws-shell .report-table-wrap,
+.ws-shell .report-table,
+.ws-shell .agent-exec-grid,
+.ws-shell .report-options,
+.ws-shell .report-badges {
+  max-width: 100%;
+}
+
+.ws-shell .report-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.ws-shell .report-table {
+  table-layout: fixed;
+}
+
+.ws-shell .report-table th,
+.ws-shell .report-table td {
+  overflow-wrap: anywhere;
+}
+
+.ws-shell .report-head,
+.ws-shell .agent-exec-top,
+.ws-shell .report-option-head,
+.ws-shell .report-badges {
+  flex-wrap: wrap;
 }
 
 .ws-shell .report-block h4,

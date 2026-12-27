@@ -37,6 +37,7 @@ def _to_admin_review_item(review: dict[str, Any]) -> AdminReviewItem:
         username=review["username"],
         scenario=review["scenario"],
         model=review["model"],
+        model_usage=review.get("model_usage") or {},
         status=review.get("status", "pending_review"),
         run_id=review.get("run_id"),
         draft_recommendation=review["draft_recommendation"],

@@ -23,10 +23,12 @@ class SignupRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=1, max_length=128)
+    account_type: Literal["user", "admin"] = "user"
 
 
 class GoogleLoginRequest(BaseModel):
     credential: str = Field(min_length=1, max_length=4096)
+    account_type: Literal["user", "admin"] = "user"
 
 
 class UserResponse(BaseModel):

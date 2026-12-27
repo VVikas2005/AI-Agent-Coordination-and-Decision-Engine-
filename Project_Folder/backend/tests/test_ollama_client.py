@@ -18,6 +18,10 @@ from backend.llm.ollama_client import (
 def client_and_model(monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434/")
     monkeypatch.setenv("OLLAMA_MODEL", "test-model")
+    monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.2")
+    monkeypatch.setenv("OLLAMA_FALLBACK_MODEL", "test-model")
+    for role in ("PLANNING_MODEL", "RESEARCH_MODEL", "ANALYSIS_MODEL", "DECISION_MODEL", "RESPONSE_MODEL"):
+        monkeypatch.setenv(role, "test-model")
     monkeypatch.setenv("OLLAMA_TIMEOUT_SECONDS", "30")
     model = SimpleNamespace(
         ainvoke=AsyncMock(
@@ -129,3 +133,96 @@ def test_empty_langchain_response_is_rejected(client_and_model) -> None:
                 num_predict=250,
             )
         )
+
+
+def test_rate_limit_and_service_errors_retry_once(client_and_model) -> None:
+    client, model = client_and_model
+    model.ainvoke.side_effect = [
+        ResponseError("rate limited", status_code=429),
+        SimpleNamespace(
+            content="retry succeeded",
+            response_metadata={"done_reason": "stop"},
+        ),
+    ]
+
+    result = asyncio.run(
+        client.chat(
+            system_prompt="system",
+            user_prompt="scenario",
+            num_predict=250,
+        )
+    )
+
+    assert result == "retry succeeded"
+    assert model.ainvoke.await_count == 2
+
+
+def test_role_specific_models_are_configurable(monkeypatch) -> None:
+    monkeypatch.setenv("OLLAMA_MODEL", "fallback-model")
+    monkeypatch.delenv("RESEARCH_MODEL", raising=False)
+    monkeypatch.setenv("PLANNING_MODEL", "planning-model")
+    monkeypatch.setenv("ANALYSIS_MODEL", "analysis-model")
+
+    with patch("backend.llm.ollama_client.ChatOllama", return_value=SimpleNamespace()):
+        client = OllamaClient()
+
+    assert client.model_for_role("planning") == "planning-model"
+    assert client.model_for_role("research") == "fallback-model"
+    assert client.model_for_role("analysis") == "analysis-model"
+
+
+def test_transient_unavailable_error_retries_once(client_and_model) -> None:
+    client, model = client_and_model
+    model.ainvoke.side_effect = [
+        httpx.ReadTimeout("read timed out"),
+        SimpleNamespace(
+            content="retry succeeded",
+            response_metadata={"done_reason": "stop"},
+        ),
+    ]
+
+    result = asyncio.run(
+        client.chat(
+            system_prompt="You are the Response Generation Agent",
+            user_prompt="scenario",
+            num_predict=250,
+        )
+    )
+
+    assert result == "retry succeeded"
+    assert model.ainvoke.await_count == 2
+
+
+def test_reasoning_model_falls_back_when_primary_times_out(monkeypatch) -> None:
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3:8b")
+    monkeypatch.setenv("RESEARCH_MODEL", "qwen3:8b")
+    monkeypatch.setenv("OLLAMA_FALLBACK_MODEL", "qwen2.5:1.5b")
+    monkeypatch.setenv("OLLAMA_TIMEOUT_SECONDS", "30")
+
+    primary = SimpleNamespace(
+        ainvoke=AsyncMock(side_effect=httpx.ReadTimeout("read timed out"))
+    )
+    fallback = SimpleNamespace(
+        ainvoke=AsyncMock(
+            return_value=SimpleNamespace(
+                content='{"known_evidence":[]}',
+                response_metadata={"done_reason": "stop"},
+            )
+        )
+    )
+
+    with patch(
+        "backend.llm.ollama_client.ChatOllama",
+        side_effect=[primary, fallback],
+    ):
+        client = OllamaClient()
+        result = asyncio.run(
+            client.chat(
+                system_prompt="You are the Research Agent",
+                user_prompt="scenario",
+                num_predict=250,
+            )
+        )
+
+    assert result == '{"known_evidence":[]}'
+    assert client.used_models["research"] == "qwen2.5:1.5b"

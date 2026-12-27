@@ -23,6 +23,7 @@ class AgentAnalysisResponse(AgentProfileResponse):
     structured: dict[str, Any] = Field(default_factory=dict)
     status: Literal["completed", "error"] = "completed"
     error: str | None = None
+    model: str | None = None
 
 
 class ScenarioAnalysisRequest(BaseModel):
@@ -116,6 +117,7 @@ class ValidationIssue(BaseModel):
 class ScenarioAnalysisResponse(BaseModel):
     scenario: str
     model: str
+    model_usage: dict[str, str] = Field(default_factory=dict)
     recommendation: str
     agents: list[AgentAnalysisResponse]
     requires_approval: bool
@@ -194,6 +196,7 @@ class ScenarioRunSummary(BaseModel):
     status: str = "approved"
     scenario: str
     model: str
+    model_usage: dict[str, str] = Field(default_factory=dict)
     recommendation: str
     agent_count: int
     created_at: datetime
@@ -241,6 +244,7 @@ class ScenarioSubmissionResponse(BaseModel):
     status: str
     scenario: str
     model: str
+    model_usage: dict[str, str] = Field(default_factory=dict)
     recommendation: str | None
     agents: list[AgentAnalysisResponse]
     requires_approval: bool = False
@@ -276,6 +280,7 @@ class AdminReviewItem(BaseModel):
     username: str
     scenario: str
     model: str
+    model_usage: dict[str, str] = Field(default_factory=dict)
     status: str = "pending_review"
     run_id: str | None = None
     draft_recommendation: str

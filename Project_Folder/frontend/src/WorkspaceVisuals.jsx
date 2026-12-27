@@ -346,7 +346,7 @@ export function DecisionEngineCore({
           <circle className="ws-core-center-dot" cx="60" cy="60" r="2" />
         </svg>
       </div>
-      {showCaption ? <span className="ws-core-caption">Decision Engine</span> : null}
+      {showCaption ? <span className="ws-core-caption">CogniDecision</span> : null}
     </div>
   );
 }
@@ -542,7 +542,7 @@ export function getRiskSummary(result) {
   const explicit = result.risk_level || report.risk_level;
 
   let level = "";
-  let basis = "";
+  let basis;
   if (typeof explicit === "string" && /^(low|medium|high)$/i.test(explicit.trim())) {
     level = explicit.trim().toLowerCase();
     basis = "Reported by the backend";

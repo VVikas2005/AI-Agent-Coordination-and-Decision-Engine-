@@ -44,6 +44,12 @@ Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in the backend process
 environment to use a different local Ollama endpoint or model. Set `MONGO_URI`,
 `MONGO_DB_NAME`, and `MONGO_TIMEOUT_MS` (or `MONGODB_URI` / `MONGODB_DATABASE`)
 to use a different MongoDB server or database.
+You can optionally configure `PLANNING_MODEL`, `RESEARCH_MODEL`,
+`ANALYSIS_MODEL`, `DECISION_MODEL`, and `RESPONSE_MODEL`. Each value falls back
+to `OLLAMA_MODEL` when omitted. `OLLAMA_TEMPERATURE` controls generation
+temperature (0.0-1.0). Use `ollama list` before starting; the API reports
+`model_usage` and each agent's `model` in completed results. A request failure
+is never reported as successful model usage.
 The backend uses LangChain's `ChatOllama` integration for LLM requests; its
 multi-agent workflow remains the existing five-role sequence.
 
@@ -105,3 +111,38 @@ History API:
 The API returns each agent's output and the Response Generation Agent's final
 recommendation. The Research Agent identifies evidence and information to
 verify; external research tools are not currently connected.
+
+## Decision-quality and governance
+
+The five-agent pipeline now separates user facts, assumptions, unknowns,
+retrieved memory, and unverified claims. It derives domain-neutral evaluation
+criteria from the actual decision, preserves confirmed versus possible root
+causes, generates direct, verification, staged, and hybrid alternatives,
+deduplicates missing-information items, and carries upstream facts consistently
+into the Decision and Response outputs. Human review is gated by material risk,
+critical uncertainty, validation errors, and authorized-action requirements,
+not merely by missing optional context.
+
+The implementation now also carries structured root-cause hypotheses,
+financial and operational impact, success metrics, rollback plans,
+reassessment triggers, unresolved agent disagreements, and three-state human
+review (`required`, `recommended`, or `not_required`) through Analysis,
+Decision, and Response outputs. Historical approved runs are tagged as
+historical references and cannot replace current scenario facts. The final
+quality gate rejects or flags missing alternatives, missing implementation
+actions, unsupported financial claims, contradictory approval states, and
+unsupported confidence levels.
+
+Run backend tests from `Project_Folder/`:
+
+```powershell
+python -m pytest backend/tests -q
+```
+
+Run frontend checks:
+
+```powershell
+cd frontend
+npm run lint
+npm run build
+```

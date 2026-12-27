@@ -188,10 +188,10 @@ function LandingPage({ onSignIn }) {
           }}
         >
           <span className="brand-mark" aria-hidden="true">
-            D
+            <img src="/favicon.svg" alt="" />
           </span>
           <span className="brand-name">
-            <strong>Decision Engine</strong>
+            <strong>CogniDecision</strong>
             <span>AI coordination platform</span>
           </span>
         </a>
@@ -564,15 +564,15 @@ function LandingPage({ onSignIn }) {
       <footer className="lg-footer">
         <span className="brand lg-footer-brand">
           <span className="brand-mark" aria-hidden="true">
-            D
+            <img src="/favicon.svg" alt="" />
           </span>
           <span className="brand-name">
-            <strong>Decision Engine</strong>
+            <strong>CogniDecision</strong>
             <span>AI coordination platform</span>
           </span>
         </span>
         <p>Local-first AI coordination · Ollama · MongoDB</p>
-        <span>© {new Date().getFullYear()} Decision Engine</span>
+        <span>© {new Date().getFullYear()} CogniDecision</span>
       </footer>
     </div>
   );

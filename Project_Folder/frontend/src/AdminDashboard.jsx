@@ -177,10 +177,12 @@ function AdminDashboard({ token, currentUser, onLogout }) {
   return (
     <div className="app ws-shell">
       <header className="topbar topbar-nav">
-        <a className="brand" href="#" aria-label="Decision Engine home">
-          <span className="brand-mark" aria-hidden="true">D</span>
+        <a className="brand" href="#" aria-label="CogniDecision home">
+          <span className="brand-mark" aria-hidden="true">
+            <img src="/favicon.svg" alt="" />
+          </span>
           <span className="brand-name">
-            <strong>Decision Engine</strong>
+            <strong>CogniDecision</strong>
             <span>Administrator workspace</span>
           </span>
         </a>
@@ -563,7 +565,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
         )}
 
         <footer className="footer">
-          <span>AI Agent Coordination &amp; Decision Engine</span>
+          <span>CogniDecision — AI Decision Engine</span>
           <span>Governance gate · Every action is audited.</span>
         </footer>
       </main>

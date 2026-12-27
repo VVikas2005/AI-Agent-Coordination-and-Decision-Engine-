@@ -128,6 +128,7 @@ def save_scenario_run(
         "run_id": run_id or new_run_id(),
         "scenario": payload["scenario"],
         "model": payload["model"],
+        "model_usage": dict(payload.get("model_usage") or {}),
         "recommendation": payload["recommendation"],
         "agents": agents,
         "agent_count": len(agents),
@@ -182,6 +183,7 @@ def _hide_unpublished_ai_fields(doc: dict[str, Any], status_label: str) -> None:
     doc["confidence_assessment"] = {}
     doc["validation"] = []
     doc["agent_statuses"] = []
+    doc["model_usage"] = {}
     doc["decision_outcome"] = status_label
     doc["confidence"] = status_label
 
@@ -302,6 +304,8 @@ def find_relevant_runs(
             match = dict(document)
             match["overlap"] = sorted(overlap)[:8]
             match["why"] = _memory_reason(overlap)
+            match["historical_reference"] = True
+            match["not_current_fact"] = True
             scored.append((len(overlap), match))
 
     scored.sort(key=lambda item: item[0], reverse=True)

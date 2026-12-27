@@ -105,7 +105,7 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(true);
+  const [remember] = useState(false);
   const [error, setError] = useState(initialMessage);
   const [notice, setNotice] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -144,7 +144,7 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
       apiRequest("/api/auth/google", null, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential }),
+        body: JSON.stringify({ credential, account_type: accountType }),
       })
         .then((session) => {
           if (!cancelled) {
@@ -228,7 +228,7 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
       cancelled = true;
       script.onload = null;
     };
-  }, [view]);
+  }, [view, accountType]);
 
   const isRecovery = view === "forgot" || view === "reset";
   const copy = VIEW_COPY[view];
@@ -339,7 +339,11 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
         const session = await apiRequest("/api/auth/login", null, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: trimmedUsername, password }),
+          body: JSON.stringify({
+            username: trimmedUsername,
+            password,
+            account_type: accountType,
+          }),
         });
         onAuthenticated(session, remember);
       }
@@ -561,14 +565,7 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
 
               {view === "login" && (
                 <div className="au-row">
-                  <label className="au-check">
-                    <input
-                      type="checkbox"
-                      checked={remember}
-                      onChange={(event) => setRemember(event.target.checked)}
-                    />
-                    Remember me
-                  </label>
+                  <span className="au-link-note">Your session ends when this tab closes.</span>
                   <button
                     type="button"
                     className="au-link"

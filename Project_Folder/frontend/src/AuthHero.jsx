@@ -70,14 +70,14 @@ function BrandMark() {
     <a
       className="au-logo"
       href="#"
-      aria-label="Decision Engine"
+      aria-label="CogniDecision"
       onClick={(event) => event.preventDefault()}
     >
       <span className="au-logo-mark" aria-hidden="true">
-        D
+        <img src="/favicon.svg" alt="" />
       </span>
       <span className="au-logo-text">
-        <strong>Decision Engine</strong>
+        <strong>CogniDecision</strong>
         <span>AI coordination platform</span>
       </span>
     </a>

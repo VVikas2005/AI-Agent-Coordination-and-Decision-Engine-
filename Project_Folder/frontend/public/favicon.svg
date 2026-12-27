@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="CogniDecision">
+  <defs>
+    <linearGradient id="g" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#83bff8"/>
+      <stop offset="0.5" stop-color="#77cdb2"/>
+      <stop offset="1" stop-color="#d2a8ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#102a3a" stroke="#65b69f" stroke-width="2"/>
+  <circle cx="32" cy="32" r="11" fill="#14384a" stroke="url(#g)" stroke-width="3"/>
+  <g fill="#102a3a" stroke="url(#g)" stroke-width="2">
+    <circle cx="32" cy="10" r="4"/>
+    <circle cx="53" cy="24" r="4"/>
+    <circle cx="48" cy="51" r="4"/>
+    <circle cx="16" cy="51" r="4"/>
+    <circle cx="11" cy="24" r="4"/>
+  </g>
+  <g stroke="url(#g)" stroke-width="2" stroke-linecap="round">
+    <path d="M32 21V14"/>
+    <path d="M42 28l7-3"/>
+    <path d="M39 40l6 8"/>
+    <path d="M25 40l-6 8"/>
+    <path d="M22 28l-7-3"/>
+  </g>
+  <path d="M27 32l4 4 9-10" fill="none" stroke="#d8f4e9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

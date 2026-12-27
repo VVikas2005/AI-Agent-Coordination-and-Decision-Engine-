@@ -26,6 +26,7 @@ def client_and_model(monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434/")
     monkeypatch.setenv("OLLAMA_MODEL", "test-model")
     monkeypatch.setenv("OLLAMA_TIMEOUT_SECONDS", "30")
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
     model = SimpleNamespace(
         astream=MagicMock(
             return_value=_async_chunks(

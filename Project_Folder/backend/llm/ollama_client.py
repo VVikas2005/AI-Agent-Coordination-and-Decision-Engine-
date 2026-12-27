@@ -102,14 +102,17 @@ class OllamaClient:
         if issue is not None:
             raise OllamaUnavailable(issue)
         try:
-            response = await self._model.ainvoke(
+            # Stream so long generations keep the HTTP connection alive (important
+            # when Ollama is reached through proxies/tunnels with idle timeouts).
+            chunks = []
+            async for chunk in self._model.astream(
                 [
                     ("system", system_prompt),
                     ("human", user_prompt),
                 ],
                 options={"temperature": 0.2, "num_predict": num_predict},
-                stream=False,
-            )
+            ):
+                chunks.append(chunk)
         except ResponseError as error:
             raise OllamaHTTPError(error.status_code) from error
         except (httpx.HTTPError, TimeoutError, OSError) as error:
@@ -117,15 +120,21 @@ class OllamaClient:
                 f"Could not connect to Ollama at {self.base_url}."
             ) from error
 
-        metadata = getattr(response, "response_metadata", None)
+        response = chunks[-1] if chunks else None
+        metadata = getattr(response, "response_metadata", None) if response else None
         if isinstance(metadata, dict) and metadata.get("done_reason") == "length":
             raise OllamaOutputLimitError(
                 "Ollama reached its output limit before completing the response."
             )
 
-        content = getattr(response, "content", None)
-        if not isinstance(content, str) or not content.strip():
+        content_parts = []
+        for chunk in chunks:
+            part = getattr(chunk, "content", None)
+            if isinstance(part, str):
+                content_parts.append(part)
+        content = "".join(content_parts).strip()
+        if not content:
             raise OllamaResponseError(
                 "Ollama returned an empty or invalid message."
             )
-        return content.strip()
+        return content

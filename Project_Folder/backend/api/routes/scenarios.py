@@ -191,7 +191,6 @@ async def analyze_scenario_route(
             request.scenario,
             ollama_client,
             past_runs=relevant_runs,
-            customer_id=user["id"],
         )
     except OllamaUnavailable as error:
         raise HTTPException(

@@ -1,0 +1,65 @@
+# Immediately trigger the live Render + Cloudflare Pages deployments after a
+# push to Main on VVikas2005.
+#
+# The deployed services are connected to kavyagudiwada's Main branch, so this
+# workflow waits for sync-main.yml to mirror the exact commit tree into that
+# branch, then fires the Render and Cloudflare deploy hooks. This guarantees the
+# hooks never deploy a stale commit.
+#
+# Requires two Actions secrets on this repository:
+#   RENDER_DEPLOY_HOOK       - Render service deploy hook URL
+#   CLOUDFLARE_DEPLOY_HOOK   - Cloudflare Pages deploy hook URL
+# If they are missing, the native Git auto-deploys still run on the synced push.
+name: Instant deploy on Main
+
+on:
+  push:
+    branches: [Main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    if: github.repository == 'VVikas2005/AI-Agent-Coordination-and-Decision-Engine-'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for deployed mirror to include this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          expected_tree="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$REPO/commits/$SHA" | jq -r '.commit.tree.sha')"
+          echo "Expected tree: $expected_tree"
+          for i in $(seq 1 45); do
+            actual_tree="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              'https://api.github.com/repos/kavyagudiwada/Development-of-Enterprise-Workflow-Platform-with-Decision-Automation-system/commits/Main' \
+              | jq -r '.commit.tree.sha')"
+            if [ "$actual_tree" = "$expected_tree" ]; then
+              echo "Deployed mirror is up to date; triggering deploy hooks."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Mirror has not caught up yet; scheduled sync will deploy it shortly."
+          exit 0
+
+      - name: Trigger Render backend deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "RENDER_DEPLOY_HOOK not set; skipping (auto-deploy handles Render)."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK"
+
+      - name: Trigger Cloudflare Pages deploy hook
+        env:
+          HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "CLOUDFLARE_DEPLOY_HOOK not set; skipping (auto-deploy handles Cloudflare)."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK"

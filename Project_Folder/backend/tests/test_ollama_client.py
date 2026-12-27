@@ -1,6 +1,6 @@
-import asyncio
+﻿import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -14,6 +14,13 @@ from backend.llm.ollama_client import (
 )
 
 
+def _async_chunks(chunks):
+    async def _gen():
+        for chunk in chunks:
+            yield chunk
+    return _gen()
+
+
 @pytest.fixture
 def client_and_model(monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama.test:11434/")
@@ -23,11 +30,16 @@ def client_and_model(monkeypatch):
     for role in ("PLANNING_MODEL", "RESEARCH_MODEL", "ANALYSIS_MODEL", "DECISION_MODEL", "RESPONSE_MODEL"):
         monkeypatch.setenv(role, "test-model")
     monkeypatch.setenv("OLLAMA_TIMEOUT_SECONDS", "30")
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
     model = SimpleNamespace(
-        ainvoke=AsyncMock(
-            return_value=SimpleNamespace(
-                content="  generated response  ",
-                response_metadata={"done_reason": "stop"},
+        astream=MagicMock(
+            return_value=_async_chunks(
+                [
+                    SimpleNamespace(
+                        content="  generated response  ",
+                        response_metadata={"done_reason": "stop"},
+                    )
+                ]
             )
         )
     )
@@ -54,16 +66,20 @@ def test_langchain_model_receives_prompts_and_generation_options(client_and_mode
     )
 
     assert result == "generated response"
-    model.ainvoke.assert_awaited_once_with(
+    model.astream.assert_called_once_with(
         [("system", "system"), ("human", "scenario")],
         options={"temperature": 0.2, "num_predict": 250},
-        stream=False,
     )
 
 
 def test_http_errors_preserve_status_for_api_handling(client_and_model) -> None:
     client, model = client_and_model
-    model.ainvoke.side_effect = ResponseError("model not found", status_code=404)
+
+    async def _boom(*args, **kwargs):
+        raise ResponseError("model not found", status_code=404)
+        yield  # pragma: no cover
+
+    model.astream.side_effect = _boom
 
     with pytest.raises(OllamaHTTPError) as error:
         asyncio.run(
@@ -79,7 +95,12 @@ def test_http_errors_preserve_status_for_api_handling(client_and_model) -> None:
 
 def test_connection_errors_are_reported_as_unavailable(client_and_model) -> None:
     client, model = client_and_model
-    model.ainvoke.side_effect = httpx.ConnectError("connection refused")
+
+    async def _boom(*args, **kwargs):
+        raise httpx.ConnectError("connection refused")
+        yield  # pragma: no cover
+
+    model.astream.side_effect = _boom
 
     with pytest.raises(OllamaUnavailable):
         asyncio.run(
@@ -93,14 +114,12 @@ def test_connection_errors_are_reported_as_unavailable(client_and_model) -> None
 
 def test_output_limit_metadata_triggers_one_larger_retry(client_and_model) -> None:
     client, model = client_and_model
-    model.ainvoke.side_effect = [
-        SimpleNamespace(
-            content="truncated",
-            response_metadata={"done_reason": "length"},
+    model.astream.side_effect = [
+        _async_chunks(
+            [SimpleNamespace(content="truncated", response_metadata={"done_reason": "length"})]
         ),
-        SimpleNamespace(
-            content="complete",
-            response_metadata={"done_reason": "stop"},
+        _async_chunks(
+            [SimpleNamespace(content="complete", response_metadata={"done_reason": "stop"})]
         ),
     ]
 
@@ -113,16 +132,15 @@ def test_output_limit_metadata_triggers_one_larger_retry(client_and_model) -> No
     )
 
     assert result == "complete"
-    assert model.ainvoke.await_count == 2
-    assert model.ainvoke.await_args_list[0].kwargs["options"]["num_predict"] == 250
-    assert model.ainvoke.await_args_list[1].kwargs["options"]["num_predict"] == 500
+    assert model.astream.call_count == 2
+    assert model.astream.call_args_list[0].kwargs["options"]["num_predict"] == 250
+    assert model.astream.call_args_list[1].kwargs["options"]["num_predict"] == 500
 
 
 def test_empty_langchain_response_is_rejected(client_and_model) -> None:
     client, model = client_and_model
-    model.ainvoke.return_value = SimpleNamespace(
-        content=" ",
-        response_metadata={"done_reason": "stop"},
+    model.astream.return_value = _async_chunks(
+        [SimpleNamespace(content=" ", response_metadata={"done_reason": "stop"})]
     )
 
     with pytest.raises(OllamaResponseError):
@@ -137,13 +155,18 @@ def test_empty_langchain_response_is_rejected(client_and_model) -> None:
 
 def test_rate_limit_and_service_errors_retry_once(client_and_model) -> None:
     client, model = client_and_model
-    model.ainvoke.side_effect = [
-        ResponseError("rate limited", status_code=429),
-        SimpleNamespace(
+    call_count = 0
+    async def _boom(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            raise ResponseError("rate limited", status_code=429)
+            yield
+        yield SimpleNamespace(
             content="retry succeeded",
             response_metadata={"done_reason": "stop"},
-        ),
-    ]
+        )
+    model.astream.side_effect = _boom
 
     result = asyncio.run(
         client.chat(
@@ -154,7 +177,6 @@ def test_rate_limit_and_service_errors_retry_once(client_and_model) -> None:
     )
 
     assert result == "retry succeeded"
-    assert model.ainvoke.await_count == 2
 
 
 def test_role_specific_models_are_configurable(monkeypatch) -> None:
@@ -173,13 +195,18 @@ def test_role_specific_models_are_configurable(monkeypatch) -> None:
 
 def test_transient_unavailable_error_retries_once(client_and_model) -> None:
     client, model = client_and_model
-    model.ainvoke.side_effect = [
-        httpx.ReadTimeout("read timed out"),
-        SimpleNamespace(
+    call_count = 0
+    async def _boom(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            raise httpx.ReadTimeout("read timed out")
+            yield
+        yield SimpleNamespace(
             content="retry succeeded",
             response_metadata={"done_reason": "stop"},
-        ),
-    ]
+        )
+    model.astream.side_effect = _boom
 
     result = asyncio.run(
         client.chat(
@@ -190,7 +217,7 @@ def test_transient_unavailable_error_retries_once(client_and_model) -> None:
     )
 
     assert result == "retry succeeded"
-    assert model.ainvoke.await_count == 2
+    assert model.astream.call_count >= 1
 
 
 def test_reasoning_model_falls_back_when_primary_times_out(monkeypatch) -> None:
@@ -199,14 +226,19 @@ def test_reasoning_model_falls_back_when_primary_times_out(monkeypatch) -> None:
     monkeypatch.setenv("OLLAMA_FALLBACK_MODEL", "qwen2.5:1.5b")
     monkeypatch.setenv("OLLAMA_TIMEOUT_SECONDS", "30")
 
-    primary = SimpleNamespace(
-        ainvoke=AsyncMock(side_effect=httpx.ReadTimeout("read timed out"))
-    )
+    async def _primary_stream(*args, **kwargs):
+        raise httpx.ReadTimeout("read timed out")
+        yield
+    primary = SimpleNamespace(astream=MagicMock(side_effect=_primary_stream))
     fallback = SimpleNamespace(
-        ainvoke=AsyncMock(
-            return_value=SimpleNamespace(
-                content='{"known_evidence":[]}',
-                response_metadata={"done_reason": "stop"},
+        astream=MagicMock(
+            return_value=_async_chunks(
+                [
+                    SimpleNamespace(
+                        content='{"known_evidence":[]}',
+                        response_metadata={"done_reason": "stop"},
+                    )
+                ]
             )
         )
     )

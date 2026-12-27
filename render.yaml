@@ -1,0 +1,45 @@
+# Render Blueprint for the FastAPI backend.
+# Connect your GitHub repo on https://dashboard.render.com/blueprints
+# and select this blueprint. Auto-deploys on every commit to the Main branch.
+services:
+  - type: web
+    name: ai-agent-decision-engine-api
+    runtime: python
+    branch: Main
+    rootDir: Project_Folder
+    plan: free
+    autoDeployTrigger: commit
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      # MongoDB Atlas connection string (mongodb+srv://...). Set in Render dashboard.
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: ai_decision_engine
+      - key: MONGO_TIMEOUT_MS
+        value: "10000"
+      # Cloud-reachable Ollama endpoint (e.g. Ollama Cloud, GPU server, or Cloudflare Tunnel).
+      - key: OLLAMA_BASE_URL
+        sync: false
+      # Optional bearer token for Ollama Cloud or an authenticating reverse proxy.
+      - key: OLLAMA_API_KEY
+        sync: false
+      - key: OLLAMA_MODEL
+        value: qwen2.5:1.5b
+      - key: OLLAMA_TIMEOUT_SECONDS
+        value: "300"
+      - key: ADMIN_USERNAME
+        value: Admin
+      # Generated securely on first deploy; view it in Render > Environment.
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      # Optional: comma-separated custom frontend domains (e.g. https://myapp.com).
+      # *.pages.dev origins are allowed automatically.
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PYTHONUNBUFFERED
+        value: "1"

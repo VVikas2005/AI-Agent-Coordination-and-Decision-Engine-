@@ -17,7 +17,7 @@ from backend.api.schemas.scenarios import (
 )
 from backend.database import get_database
 from backend.quality import combine_quality
-from db.mongo import StorageError
+from db.mongo import StorageError, get_db_name
 from db.repository import scenario_runs
 
 
@@ -197,40 +197,41 @@ def publish_review(
                 detail="Review was not published because its run history record was missing.",
             )
 
-        # Also update in the app database in case it uses a different Mongo DB.
-        try:
-            run_updates: dict[str, Any] = {
-                "review_status": target_status,
-                "review_action": action.action,
-                "reviewed_by_username": admin["username"],
-                "reviewed_at": now,
-            }
-            if action.action == "manual" and persisted_rec is not None:
-                run_updates["recommendation"] = persisted_rec
-                run_updates["agents"] = []
-                run_updates["agent_count"] = 0
-                run_updates["report"] = {}
-            elif action.action == "edit_approve" and persisted_rec is not None:
-                run_updates["recommendation"] = persisted_rec
-            result = database["scenario_runs"].update_one(
-                {"run_id": run_id},
-                {"$set": run_updates},
-            )
-            if getattr(result, "matched_count", 1) == 0:
-                logger.warning(
-                    "Review %s published but run %s was absent from the app database",
-                    review_id,
-                    run_id,
+        # Also update in the app database only if a test/caller injected a different DB.
+        if getattr(database, "name", None) != get_db_name():
+            try:
+                run_updates: dict[str, Any] = {
+                    "review_status": target_status,
+                    "review_action": action.action,
+                    "reviewed_by_username": admin["username"],
+                    "reviewed_at": now,
+                }
+                if action.action == "manual" and persisted_rec is not None:
+                    run_updates["recommendation"] = persisted_rec
+                    run_updates["agents"] = []
+                    run_updates["agent_count"] = 0
+                    run_updates["report"] = {}
+                elif action.action == "edit_approve" and persisted_rec is not None:
+                    run_updates["recommendation"] = persisted_rec
+                result = database["scenario_runs"].update_one(
+                    {"run_id": run_id},
+                    {"$set": run_updates},
                 )
-        except PyMongoError as error:
-            logger.exception("Could not mirror review %s in the app database", review_id)
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    "Review was not published because the app run history could "
-                    f"not be updated ({error})."
-                ),
-            ) from error
+                if getattr(result, "matched_count", 1) == 0:
+                    logger.warning(
+                        "Review %s published but run %s was absent from the app database",
+                        review_id,
+                        run_id,
+                    )
+            except PyMongoError as error:
+                logger.exception("Could not mirror review %s in the app database", review_id)
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Review was not published because the app run history could "
+                        f"not be updated ({error})."
+                    ),
+                ) from error
 
     updated = database["scenario_reviews"].find_one_and_update(
         {

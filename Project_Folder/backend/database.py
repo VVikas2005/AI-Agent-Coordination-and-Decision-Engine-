@@ -1,11 +1,24 @@
+import logging
 import os
+import threading
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request, status
 from pymongo import ASCENDING
 from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
 from backend.security import hash_password
+from db.mongo import (
+    StorageError,
+    check_connection,
+    get_database as get_mongo_database,
+    is_production,
+)
+from db.repository import scenario_runs
+
+logger = logging.getLogger(__name__)
+_init_lock = threading.Lock()
 
 
 def normalize_username(username: str) -> str:
@@ -49,6 +62,11 @@ def initialize_database(database: Database) -> None:
     admin_password = os.getenv("ADMIN_PASSWORD", "Admin@123")
     if not admin_username or not admin_password.strip():
         raise RuntimeError("ADMIN_USERNAME and ADMIN_PASSWORD must not be blank.")
+    if is_production() and admin_password == "Admin@123":
+        logger.warning(
+            "ADMIN_PASSWORD is using the default local development password in production. "
+            "Set a strong ADMIN_PASSWORD environment variable."
+        )
 
     normalized_username = normalize_username(admin_username)
     existing_admin = users.find_one(
@@ -85,11 +103,40 @@ def initialize_database(database: Database) -> None:
             )
 
 
+def ensure_app_database(app_state) -> Database:
+    """Connect and initialize core + long-term memory collections using the shared client."""
+    with _init_lock:
+        existing = getattr(app_state, "database", None)
+        if existing is not None and getattr(app_state, "memory_ready", False):
+            return existing
+
+        ok, error_message = check_connection()
+        if not ok:
+            app_state.database = None
+            app_state.memory_ready = False
+            app_state.mongo_error = error_message
+            raise StorageError(error_message or "MongoDB is unavailable.")
+
+        database = get_mongo_database()
+        initialize_database(database)
+        scenario_runs.ensure_indexes()
+
+        app_state.database = database
+        app_state.memory_ready = True
+        app_state.mongo_error = None
+        return database
+
+
 def get_database(request: Request) -> Database:
     database = getattr(request.app.state, "database", None)
-    if database is None:
+    if database is not None:
+        return database
+    try:
+        return ensure_app_database(request.app.state)
+    except (StorageError, PyMongoError) as error:
+        logger.error("MongoDB unavailable during request: %s", error)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database is unavailable.",
-        )
-    return database
+            detail=f"Database is unavailable: {error}",
+        ) from error
+

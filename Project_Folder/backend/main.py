@@ -1,67 +1,68 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+if _ENV_PATH.exists():
+    load_dotenv(_ENV_PATH)
+else:
+    load_dotenv()
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from backend.api.routes.admin import router as admin_router
 from backend.api.routes.auth import router as auth_router
-from backend.api.routes.scenarios import router as scenarios_router
-from backend.database import initialize_database
-from db.mongo import StorageError, close_client, get_db_name, ping
-from db.repository import scenario_runs
+from backend.api.routes.scenarios import ollama_client, router as scenarios_router
+from backend.database import ensure_app_database
+from db.mongo import (
+    StorageError,
+    check_connection,
+    close_client,
+    get_db_name,
+    is_production,
+)
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Use the same env/config as db.mongo so runs/reviews/auth land in one DB.
-    mongo_uri = (
-        os.getenv("MONGO_URI")
-        or os.getenv("MONGODB_URI")
-        or "mongodb://127.0.0.1:27017"
-    )
-    database_name = (
-        os.getenv("MONGO_DB_NAME")
-        or os.getenv("MONGODB_DB_NAME")
-        or os.getenv("MONGODB_DATABASE")
-        or "ai_decision_engine"
-    )
-    try:
-        timeout_ms = int(os.getenv("MONGO_TIMEOUT_MS", "3000"))
-    except ValueError:
-        timeout_ms = 3000
-    client = MongoClient(mongo_uri, serverSelectionTimeoutMS=timeout_ms)
-    app.state.mongo_client = client
     app.state.database = None
+    app.state.memory_ready = False
+    app.state.mongo_error = None
     try:
         try:
-            client.admin.command("ping")
-            database = client[database_name]
-            initialize_database(database)
-            app.state.database = database
-        except PyMongoError as error:
-            logger.warning("MongoDB unavailable at startup: %s", error)
-        try:
-            scenario_runs.ensure_indexes()
-            logger.info("Long-term memory ready (database=%s)", get_db_name())
-        except StorageError as error:
-            logger.warning(
-                "Long-term memory storage unavailable at startup: %s",
+            ensure_app_database(app.state)
+            logger.info(
+                "MongoDB connected and initialized (database=%s, long_term_memory=ready)",
+                get_db_name(),
+            )
+        except (StorageError, PyMongoError) as error:
+            app.state.mongo_error = str(error)
+            logger.error(
+                "MongoDB unavailable at startup (database=%s): %s",
+                get_db_name(),
                 error,
+            )
+
+        ollama_issue = ollama_client.configuration_issue()
+        if ollama_issue:
+            logger.warning("AI inference configuration warning: %s", ollama_issue)
+        else:
+            logger.info(
+                "Ollama client configured (model=%s, uses_localhost=%s, auth_header=%s)",
+                ollama_client.model,
+                ollama_client.uses_localhost(),
+                bool(ollama_client.api_key),
             )
         yield
     finally:
-        client.close()
         close_client()
 
 
@@ -72,12 +73,23 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+def _cors_origins() -> list[str]:
+    origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    configured = [
+        origin.strip().rstrip("/")
+        for origin in os.getenv("CORS_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    return list(dict.fromkeys(origins + configured))
+
+
+# Cloudflare Pages preview/production domains are allowed via allow_origin_regex;
+# add custom frontend domains with CORS_ORIGINS (comma-separated).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=_cors_origins(),
+    allow_origin_regex=r"https://.*\.pages\.dev$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -106,17 +118,32 @@ def handle_storage_error(_request: Request, error: StorageError) -> JSONResponse
     )
 
 
-@app.get("/health")
-def health_check() -> dict[str, str]:
-    mongo_connected = ping()
-    return {
-        "status": "healthy" if mongo_connected else "degraded",
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check(request: Request) -> JSONResponse:
+    mongo_connected, mongo_error = check_connection()
+    if mongo_connected and not getattr(request.app.state, "memory_ready", False):
+        try:
+            ensure_app_database(request.app.state)
+        except (StorageError, PyMongoError) as error:
+            mongo_connected = False
+            mongo_error = str(error)
+
+    memory_ready = bool(mongo_connected and getattr(request.app.state, "memory_ready", False))
+    status_code = 200 if memory_ready else 503
+    payload: dict[str, object] = {
+        "status": "healthy" if memory_ready else "unhealthy",
         "message": "AI Agent Coordination Engine is running",
+        "environment": "production" if is_production() else "development",
         "mongodb": "connected" if mongo_connected else "unavailable",
         "database": get_db_name(),
+        "memory_ready": memory_ready,
+        "ai": ollama_client.public_status(),
     }
+    if not mongo_connected and mongo_error:
+        payload["error"] = mongo_error
+    return JSONResponse(status_code=status_code, content=payload)
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def home() -> dict[str, str]:
     return {"message": "Welcome to AI Agent Coordination & Decision Engine"}

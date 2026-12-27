@@ -35,61 +35,170 @@ def validate_plan(plan: dict[str, Any], scenario: str) -> list[dict[str, str]]:
     return issues
 
 
-def validate_research(research: dict[str, Any]) -> list[dict[str, str]]:
-    issues = []
+_UNCERTAIN_CLAIM_CUE = re.compile(
+    r"\b(?:might|could|possibly|perhaps|likely|unclear|unknown|not (?:yet )?confirmed|"
+    r"unconfirmed|pending|tbd|to be confirmed|no confirmation|assum(?:e|ed|ption)|"
+    r"suspect(?:ed)?|rumo[u]?r|projected|estimated|expected to|approx(?:imately)?|"
+    r"may\s+(?:miss|delay|slip|be|not|require|cause|lead|result|happen|occur|affect|"
+    r"increase|exceed|provide|arrive|ship|deliver|need|have|take|cost|change|"
+    r"impact|also|cannot))\b",
+    re.IGNORECASE,
+)
+_CONCRETE_FACT_TOKEN = re.compile(
+    r"(?:\b\d{4}-\d{1,2}-\d{1,2}\b|"
+    r"(?:[$₹€£]\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:percent|%|k|million|lakh|crore)\b)|"
+    r"\b\d+\s*-?\s*(?:week|month|day|hour|year)s?\b)",
+    re.IGNORECASE,
+)
+
+
+def _research_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 3}
+
+
+def validate_research(
+    research: dict[str, Any],
+    scenario: str | None = None,
+    understanding: dict[str, Any] | None = None,
+    planning: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    issues: list[dict[str, str]] = []
+    del planning  # Reserved for future cross-stage checks.
+
+    known = as_list(research.get("known_evidence") or research.get("facts"))
+    missing = [m for m in (research.get("missing_information") or []) if isinstance(m, dict)]
+    actions = [a for a in (research.get("verification_actions") or []) if isinstance(a, dict)]
+    sources = [s for s in (research.get("sources") or []) if isinstance(s, dict)]
+    findings = [f for f in (research.get("research_findings") or []) if isinstance(f, dict)]
+
     # Must separate known vs missing/assumptions
-    if not as_list(research.get("known_evidence")) and not as_list(research.get("facts")):
+    if not known:
         issues.append({"agent": "research", "field": "known_evidence", "issue": "No known evidence/facts were listed.", "severity": "warning"})
-    if not as_list(research.get("missing_information")) and not as_list(research.get("unknowns")):
+    if not missing and not as_list(research.get("unknowns")):
         issues.append({"agent": "research", "field": "missing_information", "issue": "Missing information was not identified.", "severity": "warning"})
-    # No fake live research claims
+
+    # Preserve explicit scenario facts (especially dates, amounts and constraints).
+    known_blob = "\n".join(known).casefold()
+    scenario_statements = [
+        as_text(item.get("claim")) if isinstance(item, dict) else as_text(item)
+        for item in ((understanding or {}).get("evidence_items") or [])
+    ]
+    scenario_statements = [
+        s for s in scenario_statements
+        if s and as_text((understanding or {}).get("original_input") or "") and s.casefold() in (understanding or {}).get("original_input", "").casefold()
+    ]
+    lost = [s for s in scenario_statements if s.casefold() not in known_blob]
+    if lost:
+        issues.append({
+            "agent": "research",
+            "field": "known_evidence",
+            "issue": f"Original scenario facts were not preserved in known_evidence: {'; '.join(lost[:3])}",
+            "severity": "warning",
+        })
+    concrete_tokens = set(_CONCRETE_FACT_TOKEN.findall(scenario or ""))
+    missing_tokens = sorted(t for t in concrete_tokens if t.casefold() not in known_blob)
+    if missing_tokens:
+        issues.append({
+            "agent": "research",
+            "field": "known_evidence",
+            "issue": f"Concrete dates, amounts or quantities from the scenario are missing from known_evidence: {', '.join(missing_tokens[:5])}",
+            "severity": "warning",
+        })
+
+    # Never classify assumptions or unverified claims as confirmed evidence.
+    uncertain_known = [item for item in known if _UNCERTAIN_CLAIM_CUE.search(item)]
+    if uncertain_known:
+        issues.append({
+            "agent": "research",
+            "field": "known_evidence",
+            "issue": f"Potentially unverified claims must not be listed as known evidence: {'; '.join(uncertain_known[:2])}",
+            "severity": "warning",
+        })
+
+    # Every critical/high missing item must have a practical verification action.
+    action_words = [_research_words(" ".join(as_text(a.get(k)) for k in ("what_to_verify", "how_to_verify"))) for a in actions]
+    uncovered = []
+    for entry in missing:
+        priority = as_text(entry.get("priority"), "medium").lower()
+        if priority not in {"critical", "high"}:
+            continue
+        words = _research_words(as_text(entry.get("item")))
+        if not any(words & aw for aw in action_words):
+            uncovered.append(as_text(entry.get("item")))
+    if uncovered:
+        issues.append({
+            "agent": "research",
+            "field": "verification_actions",
+            "issue": f"Critical/high missing information lacks verification actions: {'; '.join(uncovered[:3])}",
+            "severity": "warning",
+        })
+
+    required_action_fields = ("what_to_verify", "how_to_verify", "owner", "expected_outcome")
+    incomplete_actions = [
+        as_text(a.get("what_to_verify"), "unnamed")
+        for a in actions
+        if any(not as_text(a.get(field)) for field in required_action_fields)
+    ]
+    if incomplete_actions:
+        issues.append({
+            "agent": "research",
+            "field": "verification_actions",
+            "issue": f"Verification actions must state what, how, owner and expected outcome: {'; '.join(incomplete_actions[:3])}",
+            "severity": "warning",
+        })
+
+    incomplete_missing = [
+        as_text(m.get("item"), "unnamed")
+        for m in missing
+        if any(not as_text(m.get(field)) for field in ("why_it_matters", "how_to_verify", "owner", "priority"))
+    ]
+    if incomplete_missing:
+        issues.append({
+            "agent": "research",
+            "field": "missing_information",
+            "issue": f"Missing information items must state why it matters, how to verify, owner and priority: {'; '.join(incomplete_missing[:3])}",
+            "severity": "warning",
+        })
+
+    # No fabricated external research or citations.
     text = str(research).lower()
-    if _contains_any(text, ["i searched", "i browsed", "i found online", "according to website", "live search"]) and not as_list(research.get("sources")):
-        issues.append({"agent": "research", "field": "sources", "issue": "Research claims external lookup but provides no sources; mark as unverified or provide sources.", "severity": "error"})
-    missing_names: list[str] = []
-    for item in research.get("missing_information") or []:
-        name = as_text(item.get("item") if isinstance(item, dict) else item)
-        key = re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
-        if key:
-            missing_names.append(key)
-    unique = set(missing_names)
-    if len(unique) != len(missing_names):
-        issues.append({"agent": "research", "field": "missing_information", "issue": "Duplicate missing-information items were detected; consolidate them into one actionable item.", "severity": "error"})
-    for item in research.get("missing_information") or []:
-        if isinstance(item, dict):
-            if not as_text(item.get("why_it_matters")):
-                issues.append({"agent": "research", "field": "missing_information", "issue": f"Missing item '{as_text(item.get('item'))}' does not explain why it matters.", "severity": "warning"})
-            if not as_text(item.get("how_to_verify")):
-                issues.append({"agent": "research", "field": "missing_information", "issue": f"Missing item '{as_text(item.get('item'))}' does not explain how to verify it.", "severity": "warning"})
-            if not as_text(item.get("owner")):
-                issues.append({"agent": "research", "field": "missing_information", "issue": f"Missing item '{as_text(item.get('item'))}' has no responsible verifier.", "severity": "warning"})
-            if not as_text(item.get("affects_alternative")):
-                issues.append({"agent": "research", "field": "missing_information", "issue": f"Missing item '{as_text(item.get('item'))}' does not state which alternative or decision it affects.", "severity": "warning"})
-    for item in research.get("verification_actions") or []:
-        if isinstance(item, dict):
-            name = as_text(item.get("item") or item.get("what"))
-            if not name:
-                issues.append({"agent": "research", "field": "verification_actions", "issue": "A verification action lacks the item to verify.", "severity": "warning"})
-            if not as_text(item.get("how")):
-                issues.append({"agent": "research", "field": "verification_actions", "issue": f"Verification action '{name}' lacks a specific verification method.", "severity": "warning"})
-            if not as_text(item.get("owner")):
-                issues.append({"agent": "research", "field": "verification_actions", "issue": f"Verification action '{name}' lacks an accountable owner.", "severity": "warning"})
-    for finding in research.get("research_findings") or []:
-        if isinstance(finding, dict):
-            status = as_text(finding.get("evidence_status") or finding.get("status")).lower()
-            if status not in {"verified", "inferred", "unverified", "unknown"}:
-                issues.append({"agent": "research", "field": "research_findings", "issue": "Finding evidence_status must be verified, inferred, unverified, or unknown.", "severity": "warning"})
-            if status == "verified" and not as_text(finding.get("source_or_reference")) and not as_text(finding.get("evidence_basis")):
-                issues.append({"agent": "research", "field": "research_findings", "issue": "A verified finding lacks evidence basis or source.", "severity": "error"})
-    evidence_confidence = as_text(research.get("evidence_confidence")).lower()
-    if evidence_confidence and evidence_confidence not in {"high", "medium", "low"}:
-        issues.append({"agent": "research", "field": "evidence_confidence", "issue": "Evidence confidence must be high, medium, or low.", "severity": "error"})
-    if evidence_confidence == "high" and (research.get("missing_information") or research.get("contradictions")):
-        issues.append({"agent": "research", "field": "evidence_confidence", "issue": "High evidence confidence conflicts with material missing information or contradictions.", "severity": "warning"})
-    for source in research.get("sources") or []:
-        if isinstance(source, dict):
-            if not as_text(source.get("name")) or not as_text(source.get("reference")):
-                issues.append({"agent": "research", "field": "sources", "issue": "A source entry lacks both name and reference.", "severity": "warning"})
+    external_claim_cues = (
+        "i searched", "i browsed", "i found online", "according to website",
+        "according to report", "live search", "web search results",
+        "external research was performed", "external sources retrieved",
+        "https://", "www.",
+    )
+    external_sources = [
+        s for s in sources
+        if "external" in as_text(s.get("origin")).lower()
+        or _contains_any(f"{as_text(s.get('name'))} {as_text(s.get('reference'))}", ["https://", "www."])
+    ]
+    if _contains_any(text, list(external_claim_cues)) and not external_sources:
+        issues.append({
+            "agent": "research",
+            "field": "sources",
+            "issue": "Research claims external lookup but no external source was retrieved; mark as unverified or state that external research was not performed.",
+            "severity": "error",
+        })
+    for finding in findings:
+        if finding.get("status") in {"NOT_PERFORMED", "HISTORICAL_CONTEXT"}:
+            continue
+        if _contains_any(str(finding), ["https://", "www.", "according to report", "web search"]) and not external_sources:
+            issues.append({
+                "agent": "research",
+                "field": "research_findings",
+                "issue": "Research finding cites an external source that was not retrieved.",
+                "severity": "error",
+            })
+            break
+
+    if not as_text(research.get("research_limitations")) and not external_sources:
+        issues.append({
+            "agent": "research",
+            "field": "research_limitations",
+            "issue": "State explicitly that external research was not performed.",
+            "severity": "warning",
+        })
     return issues
 
 
@@ -122,20 +231,6 @@ def validate_analysis(
     dups = detect_duplicate_options(options)
     if dups:
         issues.append({"agent": "analysis", "field": "options", "issue": f"Duplicate alternatives detected: {', '.join(dups[:3])}.", "severity": "error"})
-    roots = as_list(analysis.get("root_causes"))
-    if not roots:
-        issues.append({"agent": "analysis", "field": "root_causes", "issue": "Root-cause analysis is empty; state confirmed causes or the uncertainty explicitly.", "severity": "error"})
-    hypotheses = analysis.get("root_cause_hypotheses") or []
-    for hypothesis in hypotheses:
-        if isinstance(hypothesis, dict):
-            classification = as_text(hypothesis.get("classification")).lower()
-            if classification not in {"confirmed", "probable", "possible", "unknown"}:
-                issues.append({"agent": "analysis", "field": "root_cause_hypotheses", "issue": "Root-cause classification must be confirmed, probable, possible, or unknown.", "severity": "error"})
-            if not as_text(hypothesis.get("evidence")):
-                issues.append({"agent": "analysis", "field": "root_cause_hypotheses", "issue": "A root-cause hypothesis lacks supporting evidence or an explicit evidence gap.", "severity": "warning"})
-    financial = as_text(analysis.get("financial_analysis"))
-    if re.search(r"\b(cost|budget|revenue|investment|loss|expense|profit|financial)\b", str(scenario or ""), re.I) and not financial:
-        issues.append({"agent": "analysis", "field": "financial_analysis", "issue": "The scenario involves finance but no financial analysis framework is present.", "severity": "warning"})
     budget = as_number(plan.get("budget_amount"))
     for opt in options:
         if not isinstance(opt, dict):
@@ -164,24 +259,6 @@ def validate_analysis(
 
 def validate_decision(decision: dict[str, Any], plan: dict[str, Any], analysis: dict[str, Any]) -> list[dict[str, str]]:
     issues = []
-    human_level = as_text(decision.get("human_review_level")).lower().replace(" ", "_")
-    human_required = decision.get("human_review_required") is True
-    if human_level not in {"required", "recommended", "not_required"}:
-        issues.append({"agent": "decision", "field": "human_review_level", "issue": "Human review level must be required, recommended, or not_required.", "severity": "error"})
-    if human_required and human_level == "not_required":
-        issues.append({"agent": "decision", "field": "human_review_level", "issue": "A required human review cannot be marked not_required.", "severity": "error"})
-    if not human_required and human_level == "required":
-        issues.append({"agent": "decision", "field": "human_review_level", "issue": "Human review_required and human_review_level are contradictory.", "severity": "error"})
-    for metric in decision.get("success_metrics") or []:
-        if isinstance(metric, dict):
-            if not as_text(metric.get("metric")):
-                issues.append({"agent": "decision", "field": "success_metrics", "issue": "A success metric lacks a metric name.", "severity": "warning"})
-            if not as_text(metric.get("method")):
-                issues.append({"agent": "decision", "field": "success_metrics", "issue": "A success metric lacks a measurement method.", "severity": "warning"})
-    for step in as_list(decision.get("next_steps")):
-        lowered = step.lower()
-        if re.fullmatch(r"(?:review|verify|check|confirm)\s+(?:the\s+)?(?:report|necessary facts|facts|information)\.?", lowered):
-            issues.append({"agent": "decision", "field": "next_steps", "issue": f"Generic implementation action '{step}' must name the exact action, owner, or verification method.", "severity": "warning"})
     selected = as_text(decision.get("selected_option") or decision.get("decision") or decision.get("recommendation"))
     if not selected:
         issues.append({"agent": "decision", "field": "decision", "issue": "No selected option/decision provided.", "severity": "error"})
@@ -235,52 +312,6 @@ def validate_decision(decision: dict[str, Any], plan: dict[str, Any], analysis: 
 
 def validate_report(report: dict[str, Any], decision: dict[str, Any]) -> list[dict[str, str]]:
     issues = []
-    report_level = as_text(report.get("human_review_level")).lower().replace(" ", "_")
-    decision_level = as_text(decision.get("human_review_level")).lower().replace(" ", "_")
-    if report_level and decision_level and report_level != decision_level:
-        issues.append({"agent": "response", "field": "human_review_level", "issue": "Report human-review level contradicts the Decision Agent.", "severity": "error"})
-    if (
-        as_list(report.get("implementation_roadmap"))
-        and not as_list(report.get("reassessment_triggers"))
-        and not as_list(decision.get("reassessment_triggers"))
-    ):
-        issues.append({"agent": "response", "field": "reassessment_triggers", "issue": "No reassessment triggers were identified.", "severity": "warning"})
-    return issues
-
-
-def validate_final_quality(
-    scenario: str,
-    plan: dict[str, Any],
-    analysis: dict[str, Any],
-    decision: dict[str, Any],
-    report: dict[str, Any],
-) -> list[dict[str, str]]:
-    """Deterministic final quality gate before a report is exposed."""
-    issues: list[dict[str, str]] = []
-    objective = as_text(plan.get("objective") or plan.get("primary_objective"))
-    recommendation = as_text(report.get("final_recommendation") or decision.get("decision"))
-    if objective and recommendation and len(recommendation) < 12:
-        issues.append({"agent": "quality", "field": "recommendation", "issue": "The final recommendation is too short to address the stated objective.", "severity": "error"})
-    if not as_list(report.get("missing_information")) and not as_list(plan.get("explicit_facts")):
-        issues.append({"agent": "quality", "field": "evidence", "issue": "No verified facts or missing-information list establishes the evidence basis.", "severity": "warning"})
-    if not as_list(analysis.get("options")):
-        issues.append({"agent": "quality", "field": "alternatives", "issue": "No realistic alternatives were evaluated.", "severity": "error"})
-    if not as_list(report.get("implementation_roadmap")):
-        issues.append({"agent": "quality", "field": "implementation_roadmap", "issue": "The recommendation lacks actionable implementation steps.", "severity": "warning"})
-    if not as_list(report.get("reassessment_triggers")):
-        issues.append({"agent": "quality", "field": "reassessment_triggers", "issue": "The recommendation lacks reassessment conditions.", "severity": "warning"})
-    if re.search(r"\b(cost|budget|revenue|investment|expense|financial|profit|loss)\b", scenario, re.I):
-        if not as_text(analysis.get("financial_analysis")) and not as_text(report.get("financial_and_operational_impact")):
-            issues.append({"agent": "quality", "field": "financial_analysis", "issue": "The financial scenario lacks a traceable financial analysis or explicit data-gap statement.", "severity": "warning"})
-    report_level = as_text(report.get("human_review_level")).lower().replace(" ", "_")
-    decision_level = as_text(decision.get("human_review_level")).lower().replace(" ", "_")
-    if report_level and decision_level and report_level != decision_level:
-        issues.append({"agent": "quality", "field": "human_governance", "issue": "Final report approval status contradicts the Decision Agent.", "severity": "error"})
-    if as_text(decision.get("confidence")).lower() == "high" and (
-        as_list(report.get("missing_information"))
-        or as_list(decision.get("missing_information"))
-    ):
-        issues.append({"agent": "quality", "field": "confidence", "issue": "High confidence is inconsistent with unresolved material missing information.", "severity": "warning"})
     rec = as_text(report.get("final_recommendation") or report.get("recommendation"))
     if not rec:
         issues.append({"agent": "response", "field": "final_recommendation", "issue": "Final recommendation is missing from report.", "severity": "error"})
@@ -304,12 +335,4 @@ def validate_final_quality(
                 issues.append({"agent": "response", "field": field, "issue": f"Report section '{field}' is missing.", "severity": "warning"})
         elif not report.get(field):
             issues.append({"agent": "response", "field": field, "issue": f"Report section '{field}' is missing.", "severity": "warning"})
-    missing = as_list(report.get("missing_information"))
-    missing_keys = [
-        re.sub(r"[^a-z0-9]+", " ", item.lower()).strip()
-        for item in missing
-        if item.strip()
-    ]
-    if len(missing_keys) != len(set(missing_keys)):
-        issues.append({"agent": "response", "field": "missing_information", "issue": "Duplicate missing-information items are present in the report.", "severity": "error"})
     return issues

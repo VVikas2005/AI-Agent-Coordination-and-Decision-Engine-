@@ -1,0 +1,41 @@
+# Mirror commits from VVikas2005/AI-Agent-Coordination-and-Decision-Engine- (Main)
+# into this repository's Main branch, which is connected to Render and Cloudflare
+# Pages auto-deploy. Any push to VVikas2005 Main is picked up within ~5 minutes,
+# merged here, and triggers both deployments automatically.
+name: Sync Main from VVikas2005
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Main
+        uses: actions/checkout@v4
+        with:
+          ref: Main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Merge VVikas2005 Main and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/VVikas2005/AI-Agent-Coordination-and-Decision-Engine-.git
+          git fetch upstream +refs/heads/Main:refs/remotes/upstream/Main
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse upstream/Main)" ]; then
+            echo "Already in sync with VVikas2005 Main."
+            exit 0
+          fi
+          git merge --no-edit -X theirs upstream/Main
+          git push origin Main

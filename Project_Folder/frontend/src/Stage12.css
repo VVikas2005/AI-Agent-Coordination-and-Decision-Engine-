@@ -1,0 +1,43 @@
+/* Stage 12: recovery, governance and comparison styles (scoped to the app shell). */
+.load-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #c2574d; border-radius: 10px; text-align: left; overflow-wrap: anywhere; }
+.load-error button { flex: none; padding: 7px 14px; border: 1px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.load-error button:disabled { opacity: .6; cursor: default; }
+.ws-shell .load-error { color: #f0968b; }
+.ws-shell .load-error span { color: var(--ws-text); }
+
+.ws-shell .status-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.ws-shell .status-summary button { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--ws-border); border-radius: 10px; background: var(--ws-card); color: var(--ws-muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.ws-shell .status-summary button:hover { border-color: var(--ws-border-strong); }
+.ws-shell .status-summary strong { color: var(--ws-text); font-size: 18px; font-variant-numeric: tabular-nums; }
+
+.ws-shell .review-hint, .ws-shell .review-count { margin: 0; color: var(--ws-muted); font-size: 12px; }
+.ws-shell .review-count { justify-self: end; }
+.ws-shell .review-confirm { padding: 12px 14px; border: 1px solid var(--ws-gold); border-radius: 10px; }
+.ws-shell .review-confirm p { margin: 0 0 10px; color: var(--ws-text); }
+.ws-shell .review-confirm .review-actions { flex-wrap: wrap; align-items: center; margin: 0; }
+.ws-shell .review-clarification { margin: 12px 0; padding: 12px 14px; border-left: 3px solid var(--ws-gold); background: var(--ws-elevated); overflow-wrap: anywhere; }
+.ws-shell .review-clarification p { margin: 4px 0 0; }
+.ws-shell .review-comment textarea { width: 100%; box-sizing: border-box; }
+.ws-shell .admin-success, .ws-shell .admin-alert { overflow-wrap: anywhere; }
+
+.ws-shell .comment-thread { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ws-shell .comment { padding: 10px 12px; border: 1px solid var(--ws-border); border-radius: 10px; font-size: 13px; }
+.ws-shell .comment p { margin: 6px 0 0; white-space: pre-line; }
+.ws-shell .comment--user { border-left: 3px solid var(--ws-mint); }
+.ws-shell .comment-internal { color: var(--ws-gold); font-size: 11px; }
+.ws-shell .audit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 12px; }
+.ws-shell .audit-controls select, .ws-shell .version-compare select { margin-left: 6px; padding: 6px; max-width: 100%; border: 1px solid var(--ws-border-strong); border-radius: 8px; background: var(--ws-card); color: var(--ws-text); color-scheme: dark; }
+
+.ws-shell .version-compare { margin: 8px 0 12px; padding: 12px; border: 1px solid var(--ws-border); border-radius: 10px; }
+.ws-shell .version-compare h4 { margin: 0 0 8px; font-size: 13px; color: var(--ws-text); }
+.ws-shell .version-compare h5 { margin: 10px 0 4px; font-size: 12px; color: var(--ws-muted); }
+.ws-shell .version-compare-pickers { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+.ws-shell .version-compare-pickers label { min-width: 0; max-width: 100%; }
+.ws-shell .version-compare .is-added { color: var(--ws-mint); }
+.ws-shell .version-compare .is-removed { color: #f0968b; }
+
+.ws-shell .pending-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.ws-shell .pending-state .agent-state { align-self: center; }
+.ws-shell .enhance-note--error { color: #f0968b; }
+.ws-shell input.review-reviewer { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--ws-border-strong); border-radius: 8px; background: var(--ws-card); color: var(--ws-text); font: inherit; font-size: 13px; }
+.ws-shell .admin-workspace .admin-success, .ws-shell .admin-workspace > .admin-alert { margin-bottom: 14px; }

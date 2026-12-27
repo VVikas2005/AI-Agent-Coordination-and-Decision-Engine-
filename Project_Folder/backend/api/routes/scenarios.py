@@ -1,16 +1,23 @@
+import asyncio
+import json
 import logging
 import time
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from starlette.concurrency import run_in_threadpool
 
+from backend.workflow import progress
 from backend.agents.roles import AGENT_ROLES
 from backend.api.schemas.scenarios import (
     AgentProfileResponse,
+    ClarificationResponseRequest,
+    ReviewHistory,
     RunFeedbackRequest,
     ScenarioAnalysisRequest,
     ScenarioEnhanceResponse,
@@ -27,21 +34,26 @@ from backend.llm.ollama_client import (
     OllamaUnavailable,
 )
 from backend.quality import combine_quality
-from backend.tools.registry import call_tool, select_tools
+from backend.workflow.orchestration import AgentTimeout
 from backend.workflow.scenario_analysis import analyze_scenario
 from backend.workflow.scenario_enhancement import enhance_scenario_text
 from db.mongo import StorageError
-from db.repository import scenario_runs
+from db.repository import scenario_runs, tool_executions
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 ollama_client = OllamaClient()
+# Submissions still running in this process, so one request id never runs twice.
+_in_flight: set[tuple[str, str]] = set()
+# A stream is closed after this long and the client reconnects, which also keeps
+# open streams from delaying a server shutdown for long.
+STREAM_SECONDS = 25
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
-    status_value = review.get("status") or "approved"
-    approved = status_value == "approved"
+    status_value = scenario_runs.review_status_of(review)
+    approved = status_value == "published"
     # Governance gate: AI outputs are user-visible only after approval and
     # only when an administrator has not replaced the recommendation manually.
     show_ai_outputs = approved and review.get("review_action") != "manual"
@@ -68,6 +80,7 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         review_action=review.get("review_action"),
         reviewed_by_username=review.get("reviewed_by_username"),
         reviewed_at=review.get("reviewed_at"),
+        review_note=review.get("review_note"),
         run_id=review.get("run_id"),
         memory_used=review.get("memory_used", []),
         memory_matches=review.get("memory_matches", []),
@@ -83,12 +96,44 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
         report=(review.get("report") or {}) if show_ai_outputs else {},
         validation=review.get("validation") or [] if show_ai_outputs else [],
         agent_statuses=review.get("agent_statuses") or [] if show_ai_outputs else [],
+        workflow=(review.get("workflow") or {}) if show_ai_outputs else {},
         scenario_id=review.get("scenario_id", ""),
         execution_id=review.get("execution_id", ""),
         confidence_assessment=(
             review.get("confidence_assessment") or {} if show_ai_outputs else {}
         ),
     )
+
+
+@router.get("/tool-executions")
+def list_tool_executions(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    agent: str = Query("", max_length=100),
+    tool: str = Query("", max_length=100),
+    status: str = Query("", pattern="^(running|completed|failed|retried)?$"),
+    user: dict[str, str] = Depends(get_current_user),
+) -> dict:
+    try:
+        return tool_executions.query(user["id"], page=page, page_size=page_size,
+                                     agent=agent, tool=tool, status=status)
+    except (StorageError, PyMongoError) as error:
+        raise HTTPException(status_code=503, detail="Tool history is unavailable.") from error
+
+
+@router.get("/tool-executions/{record_id}")
+def get_tool_execution(
+    record_id: str,
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> dict:
+    try:
+        record = tool_executions.get_one(record_id, user["id"], database["scenario_reviews"])
+    except (StorageError, PyMongoError) as error:
+        raise HTTPException(status_code=503, detail="Tool history is unavailable.") from error
+    if record is None:
+        raise HTTPException(status_code=404, detail="Execution not found.")
+    return record
 
 
 @router.get("/agents", response_model=list[AgentProfileResponse])
@@ -105,7 +150,9 @@ async def enhance_scenario_route(
     user: dict[str, str] = Depends(get_current_user),
 ) -> ScenarioEnhanceResponse:
     """Rewrite a scenario clearly without adding facts or recommending a decision."""
-    del user  # Authenticated endpoint; no user-specific storage is needed.
+    # The result goes straight back to its author, so it is not behind the review gate.
+    tool_executions.begin(user["id"], user["username"], gated=False)
+    tool_executions.set_agent("Scenario enhancer")
     try:
         enhanced = await enhance_scenario_text(request.scenario, ollama_client)
     except OllamaUnavailable as error:
@@ -140,6 +187,37 @@ async def analyze_scenario_route(
     database: Database = Depends(get_database),
     user: dict[str, str] = Depends(get_current_user),
 ) -> ScenarioSubmissionResponse:
+    key = (user["id"], request.request_id) if request.request_id else None
+    if key in _in_flight:
+        raise HTTPException(status_code=409, detail="This analysis is already running.")
+    if key:
+        _in_flight.add(key)
+    try:
+        try:
+            response = await _analyze_and_save(request, database, user)
+        except asyncio.CancelledError:
+            progress.close("interrupted", "The server stopped before the analysis finished.")
+            raise
+        except HTTPException as error:
+            progress.close("failed", str(error.detail))
+            await progress.flush()
+            raise
+        except Exception:
+            progress.close("failed", "The analysis stopped unexpectedly.")
+            await progress.flush()
+            raise
+        progress.close("completed", run_id=getattr(response, "run_id", None))
+        await progress.flush()
+        return response
+    finally:
+        _in_flight.discard(key)
+
+
+async def _analyze_and_save(
+    request: ScenarioAnalysisRequest,
+    database: Database,
+    user: dict[str, str],
+) -> ScenarioSubmissionResponse:
     request_id = request.request_id
     if request_id:
         # Replay a previous submission instead of paying for the agent pipeline
@@ -154,32 +232,24 @@ async def analyze_scenario_route(
         except PyMongoError as error:
             logger.warning("Idempotency lookup failed: %s", error)
 
+    try:
+        await progress.open_execution(user["id"], request_id or uuid4().hex, request.scenario)
+    except progress.ExecutionBusy as error:
+        raise HTTPException(status_code=409, detail="This analysis is already running.") from error
+    tool_executions.begin(user["id"], user["username"])
     started = time.perf_counter()
     relevant_runs: list[dict] = []
-    research_tool = next(
-        (
-            tool
-            for tool in select_tools("research")
-            if tool.name == "search_approved_decisions"
-        ),
-        None,
-    )
-    if research_tool is not None:
-        tool_result = await run_in_threadpool(
-            call_tool,
-            "research",
-            research_tool.name,
-            scenario=request.scenario,
-            user_id=user["id"],
-        )
-        if tool_result.success and isinstance(tool_result.data, list):
-            relevant_runs = tool_result.data
-        else:
-            logger.warning(
-                "Research memory tool unavailable: tool=%s error=%s",
-                tool_result.tool_name,
-                tool_result.error,
+    try:
+        with tool_executions.call("search_past_runs", "workflow", {"scenario": request.scenario, "limit": 3}) as record:
+            relevant_runs = await run_in_threadpool(
+                scenario_runs.find_relevant_runs,
+                request.scenario,
+                limit=3,
+                user_id=user["id"],
             )
+            record["output"] = [{"run_id": r.get("run_id"), "why": r.get("why")} for r in relevant_runs]
+    except StorageError as error:
+        logger.warning("Long-term memory lookup failed: %s", error)
 
     try:
         analysis = await analyze_scenario(
@@ -187,6 +257,8 @@ async def analyze_scenario_route(
             ollama_client,
             past_runs=relevant_runs,
         )
+    except AgentTimeout as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
     except OllamaUnavailable as error:
         raise HTTPException(
             status_code=503,
@@ -245,6 +317,7 @@ async def analyze_scenario_route(
         "report": analysis.report,
         "validation": [v.model_dump() for v in analysis.validation],
         "agent_statuses": [s.model_dump() for s in analysis.agent_statuses],
+        "workflow": analysis.workflow,
         "decision_outcome": analysis.decision_outcome,
         "confidence": analysis.confidence,
         "scenario_id": analysis.scenario_id,
@@ -265,6 +338,12 @@ async def analyze_scenario_route(
     }
     if request_id:
         review_document["request_id"] = request_id
+    review_document["versions"] = [scenario_runs.version_snapshot(
+        review_document, version=1, action="submitted",
+        status=scenario_runs.effective_status(review_status),
+        recommendation=analysis.recommendation, actor_username=user["username"],
+        at=review_document["created_at"],
+    )]
 
     # Reserve the review first. A duplicate request_id therefore fails before
     # a second run is stored, and a run-storage failure can be compensated.
@@ -288,8 +367,10 @@ async def analyze_scenario_route(
         logger.exception("Could not create the scenario review")
         raise HTTPException(
             status_code=503,
-            detail=f"The analysis finished but the review could not be saved ({error}).",
+            detail="The analysis finished but the review could not be saved. Check that MongoDB is running.",
         ) from error
+
+    tool_executions.link_run(run_id)
 
     try:
         await run_in_threadpool(
@@ -319,11 +400,108 @@ async def analyze_scenario_route(
             status_code=503,
             detail=(
                 "The analysis finished but could not be saved to MongoDB. "
-                f"Check that MongoDB is running ({error})."
+                "Check that MongoDB is running."
             ),
         ) from error
 
     return _scenario_response(review_document)
+
+
+def _progress_view(user_id: str, ref: str, database: Database) -> dict:
+    """Progress plus the review state; outputs only when the review gate allows."""
+    data = progress.snapshot(user_id, ref, include_outputs=True)
+    if data.get("status") == "running":
+        if data.pop("outputs", None):
+            data["withheld"] = True
+        return data
+    match = [{"request_id": ref}, {"run_id": ref}]
+    if data.get("run_id"):
+        match.append({"run_id": data["run_id"]})
+    review = database["scenario_reviews"].find_one(
+        {"user_id": user_id, "$or": match},
+        {"status": 1, "review_action": 1, "run_id": 1, "awaiting_publication": 1})
+    if review:
+        data["review_status"] = scenario_runs.review_status_of(review)
+    released = bool(review) and data["review_status"] == "published" and review.get("review_action") != "manual"
+    if not released and data.pop("outputs", None):
+        data["withheld"] = True
+    return data
+
+
+@router.get("/scenarios/progress/{request_id}")
+def get_scenario_progress(
+    request_id: str,
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> dict:
+    try:
+        return _progress_view(user["id"], request_id, database)
+    except (StorageError, PyMongoError) as error:
+        raise HTTPException(status_code=503, detail="Execution history is unavailable.") from error
+
+
+async def _progress_events(user_id: str, ref: str, database: Database):
+    """Server-sent events: the full state each time it changes.
+
+    Sending the whole state makes reconnecting safe: nothing can be missed or
+    applied twice.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + STREAM_SECONDS
+    sent = None
+    with progress.subscribe(user_id) as changed:
+        yield "retry: 2000\n\n"
+        while True:
+            changed.clear()
+            try:
+                data = await run_in_threadpool(_progress_view, user_id, ref, database)
+            except (StorageError, PyMongoError):
+                logger.warning("Progress stream lost the database")
+                return  # the client reconnects and reports the interruption
+            comparable = {key: value for key, value in data.items() if key != "server_time"}
+            if comparable != sent:
+                sent = comparable
+                yield f"event: progress\ndata: {json.dumps(data, default=str)}\n\n"
+            status, review = data.get("status"), data.get("review_status")
+            if status in {"failed", "interrupted"} or (status != "running" and review in ("published", "rejected")):
+                yield "event: end\ndata: {}\n\n"
+                return
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return
+            # Changes made by this process wake the stream at once. The timeout
+            # covers other workers and executions orphaned by a restart.
+            waiting = review in ("pending_review", "needs_clarification", "approved")
+            interval = 10 if progress.is_live(user_id, ref) or waiting else 2
+            try:
+                await asyncio.wait_for(changed.wait(), min(interval, remaining))
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+
+
+@router.get("/scenarios/progress/{request_id}/stream")
+async def stream_scenario_progress(
+    request_id: str,
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> StreamingResponse:
+    return StreamingResponse(
+        _progress_events(user["id"], request_id, database),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/scenarios/executions")
+def list_scenario_executions(
+    limit: int = Query(default=20, ge=1, le=100),
+    skip: int = Query(default=0, ge=0),
+    user: dict[str, str] = Depends(get_current_user),
+) -> list[dict]:
+    try:
+        return scenario_runs.list_executions(user["id"], limit=limit, skip=skip)
+    except (StorageError, PyMongoError) as error:
+        raise HTTPException(status_code=503, detail="Execution history is unavailable.") from error
 
 
 @router.get(
@@ -343,6 +521,113 @@ def get_scenario_result(
     if review is None:
         raise HTTPException(status_code=404, detail="Scenario not found.")
     return _scenario_response(review)
+
+
+# What an owner may read in the audit trail. Internal comments are never listed,
+# and reasons are shown only where they were written for the owner.
+_OWNER_REASONS = {"reject", "request_clarification", "clarification_response"}
+
+
+def _owned_review(database: Database, review_id: str, user_id: str) -> dict:
+    review = (
+        database["scenario_reviews"].find_one({"_id": ObjectId(review_id), "user_id": user_id})
+        if ObjectId.is_valid(review_id) else None
+    )
+    if review is None:
+        raise HTTPException(status_code=404, detail="Scenario not found.")
+    return review
+
+
+def _owner_history(review: dict) -> ReviewHistory:
+    current = scenario_runs.review_status_of(review)
+    versions = []
+    # Drafts and withdrawn texts stay hidden: only published versions, and only
+    # while the decision is still published.
+    for item in scenario_runs.review_versions(review) if current == "published" else []:
+        if item["status"] != "published":
+            continue
+        item = {**item, "reason": ""}
+        if item.get("source") == "manual":
+            item.update(evidence={}, decision_outcome="", confidence="")
+        versions.append(item)
+    return ReviewHistory(
+        id=str(review["_id"]),
+        status=current,
+        comments=[c for c in review.get("comments") or [] if c.get("shared")],
+        audit_log=[
+            {**entry, "actor_id": "",
+             "reason": entry.get("reason", "") if entry["action"] in _OWNER_REASONS else ""}
+            for entry in review.get("audit_log") or [] if entry["action"] != "comment"
+        ],
+        versions=versions,
+    )
+
+
+@router.get("/scenarios/{scenario_id}/review", response_model=ReviewHistory)
+def get_own_review(
+    scenario_id: str,
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> ReviewHistory:
+    return _owner_history(_owned_review(database, scenario_id, user["id"]))
+
+
+@router.post("/scenarios/{scenario_id}/clarification", response_model=ReviewHistory)
+def answer_clarification(
+    scenario_id: str,
+    request: ClarificationResponseRequest,
+    database: Database = Depends(get_database),
+    user: dict[str, str] = Depends(get_current_user),
+) -> ReviewHistory:
+    """The owner answers a reviewer's question, returning the decision to the queue."""
+    reviews = database["scenario_reviews"]
+    review = _owned_review(database, scenario_id, user["id"])
+    try:
+        with scenario_runs.review_lock(reviews, review["_id"]):
+            review = _owned_review(database, scenario_id, user["id"])
+            if scenario_runs.review_status_of(review) != "needs_clarification":
+                raise HTTPException(status_code=409, detail="No clarification is being requested.")
+            now = datetime.now(timezone.utc)
+            versions = scenario_runs.review_versions(review)
+            evidence = dict(review.get("evidence") or {})
+            items = list(evidence.get("items") or [])
+            items.append({
+                "id": f"CLR-{len(versions) + 1}", "claim": request.response,
+                "origin": "Clarification response", "status": "USER_PROVIDED",
+            })
+            evidence["items"] = items
+            snapshot = scenario_runs.version_snapshot(
+                {**review, "evidence": evidence}, version=len(versions) + 1,
+                action="clarification_response", status="pending_review",
+                recommendation=versions[-1].get("recommendation", ""),
+                actor_username=user["username"], at=now, reason=request.response,
+                source=versions[-1].get("source", "ai"),
+            )
+            # The run is updated first: a failure leaves the request open to retry.
+            if review.get("run_id"):
+                scenario_runs.set_run_review_status(review["run_id"], "pending_review")
+            reviews.update_one({"_id": review["_id"]}, {
+                "$set": {"status": "pending_review", "evidence": evidence, "review_note": ""},
+                "$push": {
+                    "versions": snapshot if review.get("versions") else {"$each": [*versions, snapshot]},
+                    "comments": {
+                        "id": uuid4().hex, "kind": "clarification_response", "body": request.response,
+                        "author_id": user["id"], "author_username": user["username"],
+                        "author_role": "user", "shared": True, "created_at": now,
+                    },
+                    "audit_log": {
+                        "action": "clarification_response", "actor_id": user["id"],
+                        "actor_username": user["username"], "from_status": "needs_clarification",
+                        "to_status": "pending_review", "reason": request.response,
+                        "version": len(versions) + 1, "timestamp": now,
+                    },
+                },
+            })
+    except scenario_runs.ReviewBusy as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if review.get("run_id"):
+        progress.review_published(user["id"], review["run_id"], "clarification_received")
+    return _owner_history(_owned_review(database, scenario_id, user["id"]))
 
 
 @router.get("/runs", response_model=list[ScenarioRunSummary])
@@ -394,6 +679,7 @@ def scenario_run_quality(
                 {
                     "_id": 0,
                     "status": 1,
+                    "awaiting_publication": 1,
                     "approval_reason": 1,
                     "review_action": 1,
                     "created_at": 1,
@@ -436,7 +722,7 @@ def save_run_feedback_route(
         existing = scenario_runs.get_scenario_run(run_id, user_id=user["id"])
         if existing is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' was not found.")
-        if existing.get("status") != "approved":
+        if existing.get("status") != "published":
             raise HTTPException(
                 status_code=409,
                 detail="Feedback is only available after an administrator approves the recommendation.",

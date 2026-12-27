@@ -194,6 +194,7 @@ def test_publish_review_surfaces_run_history_failure(monkeypatch) -> None:
     database = {
         "scenario_reviews": SimpleNamespace(
             find_one=lambda query: review,
+            update_one=lambda *args: SimpleNamespace(matched_count=1),  # review lock
             find_one_and_update=lambda *args, **kwargs: pytest.fail(
                 "Review must not be published when run history fails"
             ),
@@ -237,6 +238,9 @@ def test_approved_review_updates_its_run_and_workspace_reads_approval(monkeypatc
     }
 
     class ReviewCollection:
+        def update_one(self, query, update):  # review lock
+            return SimpleNamespace(matched_count=1)
+
         def find_one(self, query):
             assert query["_id"] == review_id
             return dict(review)
@@ -277,10 +281,10 @@ def test_approved_review_updates_its_run_and_workspace_reads_approval(monkeypatc
         user={"id": "user-1", "username": "user"},
     )
 
-    assert action_result.status == "approved"
+    assert action_result.status == "published"
     assert published_runs == ["RUN-APPROVED"]
     assert run_updates[0][0] == {"run_id": "RUN-APPROVED"}
-    assert workspace_result.status == "approved"
+    assert workspace_result.status == "published"
     assert workspace_result.run_id == "RUN-APPROVED"
     assert workspace_result.recommendation == "Confirm the supplier ETA."
     assert workspace_result.review_action == "approve_ai"

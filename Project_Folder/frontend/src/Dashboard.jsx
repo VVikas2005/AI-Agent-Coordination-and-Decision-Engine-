@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import { RUN_STATUS } from "./runStatus";
-import { recordedConfidence, REVIEW_STATUS } from "./decisionData";
+import { recordedConfidence, statusMeta } from "./decisionData";
+import LoadError from "./LoadError";
+import ExecutionMonitor from "./ExecutionMonitor";
 
 const seconds = (ms) => (ms == null ? "—" : `${(ms / 1000).toFixed(1)}s`);
 const dayKey = (date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
-export default function Dashboard({ token, isAnalyzing, onOpenRun, onExplain }) {
+export default function Dashboard({ token, isAnalyzing, requestId, onOpenRun, onExplain }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -35,7 +37,7 @@ export default function Dashboard({ token, isAnalyzing, onOpenRun, onExplain }) 
 
   const runs = data?.runs || [];
   const count = (status) => runs.filter((run) => run.status === status).length;
-  const completed = count("approved");
+  const completed = count("published");
   const rejected = count("rejected");
   const decided = completed + rejected;
   const times = runs.map((run) => run.duration_ms).filter((ms) => ms > 0);
@@ -48,13 +50,24 @@ export default function Dashboard({ token, isAnalyzing, onOpenRun, onExplain }) 
   });
   const peak = Math.max(1, ...days.map((day) => day.total));
 
+  // Only published runs carry a recorded workflow summary.
+  const traced = runs.map((run) => run.workflow_summary).filter((s) => s && Object.keys(s).length);
+  const sum = (key) => traced.reduce((total, s) => total + (s[key] || 0), 0);
+  const coordination = [
+    ["Follow-up tasks run", sum("follow_ups")],
+    ["Runs with parallel execution", sum("parallel_groups")],
+    ["Retries", sum("retries")],
+    ["Failed steps", sum("failures")],
+    ["Published after human review", sum("human_review")],
+  ];
+
   const cards = [
     ["Total runs", data?.total ?? "—", "All your saved analyses"],
     ["Success rate", decided ? `${Math.round((completed / decided) * 100)}%` : "—",
-      decided ? `${completed} completed, ${rejected} rejected` : "No decided runs yet"],
+      decided ? `${completed} published, ${rejected} rejected` : "No decided runs yet"],
     ["Average execution time", seconds(average), `Across ${times.length} timed runs`],
-    ["Awaiting action", data ? count("pending_review") + count("needs_clarification") : "—",
-      "Pending or needing clarification"],
+    ["Awaiting action", data ? count("pending_review") + count("needs_clarification") + count("approved") : "—",
+      "Not yet published or rejected"],
   ];
 
   return (
@@ -73,7 +86,19 @@ export default function Dashboard({ token, isAnalyzing, onOpenRun, onExplain }) 
         </button>
       </header>
       {isAnalyzing && <p className="dash-note" role="status"><span className="agent-state agent-state--running">Running</span> An analysis is in progress.</p>}
-      {error && <p className="dash-note dash-note--error" role="alert">{error}</p>}
+      {error && (
+        <LoadError
+          message={data ? `${error} Showing the last loaded figures.` : error}
+          onRetry={load}
+          busy={loading}
+        />
+      )}
+      {!data && loading && <p className="dash-card" role="status">Loading dashboard…</p>}
+      {isAnalyzing && requestId && (
+        <article className="dash-card">
+          <ExecutionMonitor key={requestId} token={token} requestId={requestId} live />
+        </article>
+      )}
 
       <div className="dash-cards">
         {cards.map(([label, value, note]) => (
@@ -109,13 +134,21 @@ export default function Dashboard({ token, isAnalyzing, onOpenRun, onExplain }) 
               </div>
             ))}
           </article>
+          {traced.length > 0 && (
+            <article className="dash-card dash-full">
+              <h2>Workflow coordination, {traced.length} published runs with a recorded trace</h2>
+              {coordination.map(([label, value]) => (
+                <p key={label}>{label}: <b>{value}</b></p>
+              ))}
+            </article>
+          )}
           {runs[0] && (
             <article className="dash-card dash-full">
               <h2>Latest decision</h2>
               <p>{runs[0].scenario}</p>
               <p>
-                Review: {REVIEW_STATUS[runs[0].status]?.label || runs[0].status}.
-                {runs[0].status === "approved" && recordedConfidence(runs[0]) && ` Confidence: ${recordedConfidence(runs[0])}.`}
+                Review: {statusMeta(runs[0].status).label}.
+                {runs[0].status === "published" && recordedConfidence(runs[0]) && ` Confidence: ${recordedConfidence(runs[0])}.`}
               </p>
               <button type="button" className="dash-btn" onClick={() => onExplain(runs[0].run_id)}>
                 Explain this decision
@@ -126,7 +159,7 @@ export default function Dashboard({ token, isAnalyzing, onOpenRun, onExplain }) 
             <h2>Recent runs</h2>
             {runs.length === 0 && <p>No analyses yet. Run a scenario in Workspace.</p>}
             {runs.slice(0, 5).map((run) => {
-              const meta = RUN_STATUS[run.status] || RUN_STATUS.approved;
+              const meta = statusMeta(run.status);
               return (
                 <button type="button" className="dash-run" key={run.run_id} onClick={() => onOpenRun(run.run_id)}>
                   <span>{run.scenario}</span>

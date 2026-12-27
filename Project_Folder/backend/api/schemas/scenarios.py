@@ -129,6 +129,7 @@ class ScenarioAnalysisResponse(BaseModel):
     scenario_id: str = ""
     execution_id: str = ""
     scenario_understanding: dict[str, Any] = Field(default_factory=dict)
+    workflow: dict[str, Any] = Field(default_factory=dict)
     confidence_assessment: ConfidenceAssessment = Field(
         default_factory=ConfidenceAssessment
     )
@@ -166,11 +167,18 @@ class MemoryMatch(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-ReviewStatus = Literal["pending_review", "approved"]
+ReviewStatus = Literal[
+    "pending_review", "needs_clarification", "approved", "rejected", "published"
+]
 ReviewActionType = Literal[
     "approve_ai",
     "edit_approve",
     "manual",
+    "approve",
+    "publish",
+    "reject",
+    "request_clarification",
+    "reopen",
 ]
 
 
@@ -181,6 +189,8 @@ class ReviewAuditEntry(BaseModel):
     from_status: str = ""
     to_status: str = ""
     timestamp: datetime
+    reason: str = ""
+    version: int | None = None
 
     @field_validator("timestamp")
     @classmethod
@@ -188,10 +198,82 @@ class ReviewAuditEntry(BaseModel):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+class ReviewComment(BaseModel):
+    id: str
+    kind: Literal["comment", "rejection_reason", "clarification_request", "clarification_response"]
+    body: str
+    author_username: str = ""
+    author_role: str = "admin"
+    shared: bool = False
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def created_at_is_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+class ReviewVersion(BaseModel):
+    version: int
+    created_at: datetime | None = None
+    actor_username: str = ""
+    action: str
+    status: str
+    source: str = "ai"
+    reason: str = ""
+    recommendation: str = ""
+    evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
+    decision_outcome: str = ""
+    confidence: str = ""
+    reconstructed: bool = False
+
+    @field_validator("created_at")
+    @classmethod
+    def created_at_is_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+class ReviewHistory(BaseModel):
+    """One decision's review record. Owners receive a filtered copy."""
+
+    id: str
+    status: str
+    comments: list[ReviewComment] = Field(default_factory=list)
+    audit_log: list[ReviewAuditEntry] = Field(default_factory=list)
+    versions: list[ReviewVersion] = Field(default_factory=list)
+
+
+class ReviewCommentRequest(BaseModel):
+    body: str = Field(max_length=2000)
+    shared: bool = False
+
+    @field_validator("body")
+    @classmethod
+    def body_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A comment cannot be blank.")
+        return value.strip()
+
+
+class ClarificationResponseRequest(BaseModel):
+    response: str = Field(max_length=2000)
+
+    @field_validator("response")
+    @classmethod
+    def response_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A response cannot be blank.")
+        return value.strip()
+
+
 class ScenarioRunSummary(BaseModel):
+    workflow_summary: dict[str, Any] = Field(default_factory=dict)
     id: str | None = None
     run_id: str
-    status: str = "approved"
+    status: str = "published"
+    review_note: str | None = None
     scenario: str
     model: str
     recommendation: str
@@ -234,6 +316,7 @@ class ScenarioRunDetail(ScenarioRunSummary):
     report: dict[str, Any] = Field(default_factory=dict)
     validation: list[ValidationIssue] = Field(default_factory=list)
     agent_statuses: list[AgentStatus] = Field(default_factory=list)
+    workflow: dict[str, Any] = Field(default_factory=dict)
 
 
 class ScenarioSubmissionResponse(BaseModel):
@@ -248,6 +331,7 @@ class ScenarioSubmissionResponse(BaseModel):
     review_action: str | None = None
     reviewed_by_username: str | None = None
     reviewed_at: datetime | None = None
+    review_note: str | None = None
     run_id: str | None = None
     memory_used: list[str] = Field(default_factory=list)
     memory_matches: list[MemoryMatch] = Field(default_factory=list)
@@ -259,6 +343,7 @@ class ScenarioSubmissionResponse(BaseModel):
     agent_statuses: list[AgentStatus] = Field(default_factory=list)
     scenario_id: str = ""
     execution_id: str = ""
+    workflow: dict[str, Any] = Field(default_factory=dict)
     confidence_assessment: ConfidenceAssessment = Field(
         default_factory=ConfidenceAssessment
     )
@@ -286,6 +371,8 @@ class AdminReviewItem(BaseModel):
     reviewed_by_username: str | None = None
     reviewed_at: datetime | None = None
     audit_log: list[ReviewAuditEntry] = Field(default_factory=list)
+    comments: list[ReviewComment] = Field(default_factory=list)
+    version: int = 1
     created_at: datetime
     evidence: DecisionEvidence = Field(default_factory=DecisionEvidence)
     report: dict[str, Any] = Field(default_factory=dict)
@@ -310,6 +397,9 @@ class AdminReviewItem(BaseModel):
 class ReviewActionRequest(BaseModel):
     action: ReviewActionType
     recommendation: str | None = Field(default=None, max_length=4000)
+    reason: str = Field(default="", max_length=2000)
+    # The version the reviewer was looking at; a newer one rejects the action.
+    expected_version: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def validate_action_fields(self) -> "ReviewActionRequest":
@@ -317,6 +407,9 @@ class ReviewActionRequest(BaseModel):
             self.recommendation = self.recommendation.strip()
         if self.action in {"manual", "edit_approve"} and not self.recommendation:
             raise ValueError("A recommendation is required for manual or edited approval.")
+        self.reason = self.reason.strip()
+        if self.action in {"reject", "request_clarification", "reopen"} and not self.reason:
+            raise ValueError("A reason is required for this action.")
         return self
 
 

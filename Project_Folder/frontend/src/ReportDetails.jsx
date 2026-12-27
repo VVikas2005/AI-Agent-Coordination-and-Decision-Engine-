@@ -1,4 +1,4 @@
-﻿import { recordedConfidence } from "./decisionData";
+﻿import { recordedConfidence, wasReviewed } from "./decisionData";
 
 function List({ items, empty = "None recorded." }) {
   if (!items || items.length === 0) return <p className="report-muted">{empty}</p>;
@@ -83,7 +83,6 @@ export default function ReportDetails({ result }) {
   const analysis = agents.find((a) => a.id === "analysis")?.structured || {};
   const decision = agents.find((a) => a.id === "decision")?.structured || {};
   const planning = agents.find((a) => a.id === "planning")?.structured || {};
-  const research = agents.find((a) => a.id === "research")?.structured || {};
   const matrix = analysis.decision_matrix;
   const options = analysis.options || [];
   const validation = result?.validation || [];
@@ -112,7 +111,7 @@ export default function ReportDetails({ result }) {
             {String(result.decision_outcome).replaceAll("_", " ")}
           </span>)}
           <span className={`report-badge ${result?.status === "pending_review" ? "report-badge--warn" : "report-badge--ok"}`}>
-            Human review: {result?.status === "pending_review" ? "Pending" : (result?.requires_approval || result?.approval_reason ? "Required" : "Not required")}
+            Human review: {result?.status === "pending_review" ? "Pending" : (wasReviewed(result) ? "Required" : "Not required")}
           </span>
         </div>
       </div>

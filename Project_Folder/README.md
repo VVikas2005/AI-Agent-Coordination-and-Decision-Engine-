@@ -44,28 +44,75 @@ Configure `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in the backend process
 environment to use a different local Ollama endpoint or model. Set `MONGO_URI`,
 `MONGO_DB_NAME`, and `MONGO_TIMEOUT_MS` (or `MONGODB_URI` / `MONGODB_DATABASE`)
 to use a different MongoDB server or database.
-The backend uses LangChain's `ChatOllama` integration for LLM requests; its
-multi-agent workflow remains the existing five-role sequence.
+
+## Backend checks
+
+From `Project_Folder/`, with MongoDB running (tests that need it are skipped
+otherwise):
+
+```powershell
+python -m pytest --ignore=tests/unit/test_tools.py --ignore=backend/tests/test_memory_bridge.py
+```
+
+The two ignored files import modules that are not part of this project.
+
+## Frontend checks
+
+From `frontend/`:
+
+```powershell
+npm install
+npm test        # Vitest + Testing Library (the backend is stubbed)
+npm run lint
+npm run build
+```
 
 ## Accounts, review, and publishing
 
 Users receive recommendations immediately when the Decision Agent does not
 request review. Low confidence, missing critical facts, or potentially
-high-impact or irreversible decisions are saved for administrator review. The
-admin can approve the AI draft or publish a manual recommendation; users see
-the result only after it is published.
+high-impact or irreversible decisions are saved for administrator review.
+Users see a recommendation only while its status is `published`.
+
+| Status | Allowed actions (resulting status) |
+| --- | --- |
+| `pending_review` | `approve_ai`, `edit_approve`, `manual` (published); `approve` (approved); `reject` (rejected); `request_clarification` (needs_clarification) |
+| `needs_clarification` | owner answers (pending_review); `approve_ai`, `edit_approve`, `manual`, `approve`, `reject` |
+| `approved` (held back) | `publish` (published); `reject` (rejected); `reopen` (pending_review) |
+| `rejected`, `published` | `reopen` (pending_review) |
+
+`reject`, `request_clarification` and `reopen` require a `reason`. Every action
+and comment is appended to the audit log, and every status change stores a
+version of the recommendation and evidence.
+
+Administrator API (`require_admin`):
+
+- `POST /api/admin/reviews/{id}/actions` with `{action, recommendation?, reason?,
+  expected_version?}`. The older `/publish` path still works.
+- `GET /api/admin/reviews?status=&q=&reviewer=`, `GET /api/admin/reviews/counts`
+- `GET /api/admin/reviews/{id}/history`
+- `POST /api/admin/reviews/{id}/comments` with `{body, shared}`
+
+Owner API: `GET /api/scenarios/{id}/review` and
+`POST /api/scenarios/{id}/clarification` with `{response}`.
+
+Changed in Stage 11: user-visible results now report `published` (previously
+`approved`). `approved` means signed off but not yet visible. Older records need
+no migration.
 
 ## Data storage
 
-Every completed analysis is saved to MongoDB in the `agent_engine` database,
-collection `scenario_runs`. Each document contains the run id, scenario, all
+Every completed analysis is saved to MongoDB in the configured database
+(default `ai_decision_engine`), collection `scenario_runs`. Each document contains the run id, scenario, all
 five agent outputs, the final recommendation, model name, duration, timestamp,
 and the ids of any earlier runs used as memory. Recent runs are available at
 `GET /api/runs` and one run at `GET /api/runs/{run_id}`. The API returns `503`
 if MongoDB is unavailable.
 
-Reviews and accounts are stored in the `ai_decision_engine` database in the
-`scenario_reviews`, `users`, and `sessions` collections.
+Reviews and accounts are stored in the same database in the
+`scenario_reviews`, `users`, and `sessions` collections. If MongoDB is not
+running when the API starts, requests return `503` until it is; no restart is
+needed.
 
 ## Memory and history
 
@@ -75,12 +122,6 @@ meaningful keywords with the new scenario. Those runs are summarized and added
 to the Planning, Research, Analysis, and Decision prompts as background only;
 the current scenario always takes precedence. Each saved run records the ids it
 reused in `memory_used`.
-
-The Research Agent accesses this history through the read-only,
-role-restricted `search_approved_decisions` tool. Calls validate scenario and
-user scope and log their outcome and duration. This internal memory is
-historical context only; live external research and business-action APIs are
-not connected.
 
 The React app shows a **Previous analyses** section with search, refresh, and
 click-to-open behavior. Selecting a run reloads its full result, including all

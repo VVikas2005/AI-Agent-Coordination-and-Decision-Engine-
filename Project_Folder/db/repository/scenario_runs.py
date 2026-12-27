@@ -10,18 +10,24 @@ status, created_at``
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
 from pymongo import ASCENDING, DESCENDING
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from db.mongo import StorageError, get_collection
 
 COLLECTION = "scenario_runs"
+# One document per analysis execution: live status, event history and outputs.
+EXECUTIONS = "workflow_executions"
+# A running execution whose owner stops refreshing it for this long is dead.
+STALE_AFTER = timedelta(seconds=30)
+INTERRUPTED_MESSAGE = "The server stopped before this step finished."
 NO_ID = {"_id": 0}
-SUMMARY_PROJECTION = {"_id": 0, "agents": 0}
+SUMMARY_PROJECTION = {"_id": 0, "agents": 0, "workflow": 0}
 MEMORY_PROJECTION = {
     "_id": 0,
     "run_id": 1,
@@ -66,6 +72,10 @@ def ensure_indexes() -> None:
         collection.create_index([("run_id", ASCENDING)], unique=True)
         collection.create_index([("created_at", DESCENDING)])
         collection.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
+        executions = get_collection(EXECUTIONS)
+        executions.create_index([("user_id", ASCENDING), ("started_at", DESCENDING)])
+        executions.create_index([("user_id", ASCENDING), ("run_id", ASCENDING)])
+        executions.create_index([("status", ASCENDING), ("heartbeat_at", ASCENDING)])
     except PyMongoError as error:
         raise StorageError(
             f"Could not initialise the '{COLLECTION}' collection: {error}"
@@ -78,6 +88,138 @@ def new_run_id() -> str:
 
 # Backward-compatible alias for older callers/tests.
 _new_run_id = new_run_id
+
+
+# ---- Review lifecycle -------------------------------------------------------
+# "approved" is an administrator sign-off that is still held back; "published"
+# is visible to the owner. Records saved before the two were separated store
+# "approved" without the hold flag and were already visible.
+REVIEW_STATUSES = ("pending_review", "needs_clarification", "approved", "rejected", "published")
+
+
+def effective_status(stored: Optional[str], awaiting_publication: Any = False) -> str:
+    """The lifecycle status of a stored review or run. Unknown values are hidden."""
+    if stored == "approved":
+        return "approved" if awaiting_publication else "published"
+    if not stored:
+        return "published"
+    return stored if stored in REVIEW_STATUSES else "pending_review"
+
+
+def review_status_of(review: dict[str, Any]) -> str:
+    return effective_status(review.get("status"), review.get("awaiting_publication"))
+
+
+def status_filter(status: str) -> dict[str, Any]:
+    """MongoDB filter on ``scenario_reviews`` matching one lifecycle status."""
+    if status == "approved":
+        return {"status": "approved", "awaiting_publication": True}
+    if status == "published":
+        return {"$or": [{"status": "published"},
+                        {"status": "approved", "awaiting_publication": {"$ne": True}}]}
+    return {"status": status}
+
+
+_RELEASED_RUNS = {
+    "$or": [
+        {"review_status": "published"},
+        {"review_status": "approved", "awaiting_publication": {"$ne": True}},
+        {"review_status": {"$exists": False}},
+    ]
+}
+
+
+def version_snapshot(review: dict[str, Any], *, version: int, action: str, status: str,
+                     recommendation: str, actor_username: str, at: Any,
+                     source: str = "ai", reason: str = "") -> dict[str, Any]:
+    """What the decision and its evidence looked like after one change."""
+    return {
+        "version": version,
+        "created_at": at,
+        "actor_username": actor_username,
+        "action": action,
+        "status": status,
+        "source": source,
+        "reason": reason,
+        "recommendation": recommendation,
+        "evidence": review.get("evidence") or {},
+        "decision_outcome": review.get("decision_outcome", "final"),
+        "confidence": review.get("confidence", "medium"),
+    }
+
+
+def review_versions(review: dict[str, Any]) -> list[dict[str, Any]]:
+    """Stored versions; older records get them rebuilt from their own stored fields."""
+    if review.get("versions"):
+        return list(review["versions"])
+    status = review_status_of(review)
+    reviewed = bool(review.get("review_action"))
+    draft = review.get("draft_recommendation") or ""
+    first = version_snapshot(
+        review, version=1, action="submitted",
+        status="pending_review" if reviewed or review.get("approval_reason") else status,
+        recommendation=draft, actor_username=review.get("username") or "",
+        at=review.get("created_at"))
+    versions = [{**first, "reconstructed": True}]
+    if reviewed:
+        action = review["review_action"]
+        second = version_snapshot(
+            review, version=2, action=action, status=status,
+            recommendation=review.get("final_recommendation") or draft,
+            actor_username=review.get("reviewed_by_username") or "",
+            at=review.get("reviewed_at"),
+            source={"manual": "manual", "edit_approve": "edited"}.get(action, "ai"))
+        versions.append({**second, "reconstructed": True})
+    return versions
+
+
+REVIEW_LOCK_TTL = timedelta(seconds=30)
+
+
+class ReviewBusy(RuntimeError):
+    """Another request is changing this review right now."""
+
+
+@contextmanager
+def review_lock(collection: Any, review_oid: Any):
+    """One writer per review, across server processes."""
+    now = datetime.now(timezone.utc)
+    token = uuid4().hex
+    claimed = collection.update_one(
+        {"_id": review_oid,
+         "$or": [{"lock_until": None}, {"lock_until": {"$lt": now}}]},
+        {"$set": {"lock_token": token, "lock_until": now + REVIEW_LOCK_TTL}},
+    )
+    if not claimed.matched_count:
+        raise ReviewBusy("This review is being updated by someone else. Try again.")
+    try:
+        yield
+    finally:
+        try:
+            collection.update_one({"_id": review_oid, "lock_token": token},
+                                  {"$unset": {"lock_token": "", "lock_until": ""}})
+        except PyMongoError:
+            pass  # the lock expires by itself
+
+
+def _workflow_summary(workflow: dict[str, Any]) -> dict[str, int]:
+    """Counts from a run's recorded trace; empty for runs without one."""
+    if not workflow:
+        return {}
+    steps = [*(workflow.get("agents") or []), *(workflow.get("tasks") or [])]
+    tasks = sorted(workflow.get("tasks") or [], key=lambda t: t.get("started_at") or "")
+    # Parallel means the recorded time ranges really overlapped.
+    overlapped = any(
+        later.get("started_at", "") < earlier.get("finished_at", "")
+        for earlier, later in zip(tasks, tasks[1:])
+    )
+    return {
+        "follow_ups": len(tasks),
+        "parallel_groups": int(overlapped),
+        "retries": sum(len(s.get("retries") or []) for s in steps),
+        "failures": sum(1 for s in steps if s.get("status") == "error"),
+        "human_review": int(bool((workflow.get("conditions") or {}).get("human_review", {}).get("met"))),
+    }
 
 
 def save_scenario_run(
@@ -135,6 +277,8 @@ def save_scenario_run(
         "report": dict(report) if isinstance(report, dict) else {},
         "validation": list(validation) if isinstance(validation, list) else [],
         "agent_statuses": list(agent_statuses) if isinstance(agent_statuses, list) else [],
+        "workflow": payload.get("workflow") or {},
+        "workflow_summary": _workflow_summary(payload.get("workflow") or {}),
         "decision_outcome": payload.get("decision_outcome", "final"),
         "confidence": payload.get("confidence", "medium"),
         "scenario_id": payload.get("scenario_id", ""),
@@ -171,6 +315,7 @@ def save_scenario_run(
 
 _UNAPPROVED_MESSAGES = {
     "pending_review": "Waiting for administrator review.",
+    "approved": "Approved and waiting to be published.",
     "needs_clarification": "Administrator requested clarification before publishing.",
     "rejected": "This recommendation was rejected by an administrator.",
 }
@@ -182,6 +327,8 @@ def _hide_unpublished_ai_fields(doc: dict[str, Any], status_label: str) -> None:
     doc["confidence_assessment"] = {}
     doc["validation"] = []
     doc["agent_statuses"] = []
+    doc["workflow"] = {}
+    doc["workflow_summary"] = {}
     doc["decision_outcome"] = status_label
     doc["confidence"] = status_label
 
@@ -189,10 +336,8 @@ def _hide_unpublished_ai_fields(doc: dict[str, Any], status_label: str) -> None:
 def _sanitize_run_for_user(document: dict[str, Any]) -> dict[str, Any]:
     """Ensure unapproved or manually-overridden runs never expose unapproved AI drafts."""
     doc = dict(document)
-    review_status = doc.get("review_status") or "approved"
-    if review_status not in {"pending_review", "approved", "needs_clarification", "rejected"}:
-        review_status = "approved"
-    is_unapproved = review_status != "approved"
+    review_status = effective_status(doc.get("review_status"), doc.get("awaiting_publication"))
+    is_unapproved = review_status != "published"
     doc["status"] = review_status
     if doc.get("review_id") and not doc.get("id"):
         doc["id"] = str(doc["review_id"])
@@ -233,7 +378,7 @@ def list_scenario_runs(
         text_filter = {
             "$or": [
                 {"scenario": {"$regex": pattern, "$options": "i"}},
-                {"recommendation": {"$regex": pattern, "$options": "i"}},
+                {"$and": [{"recommendation": {"$regex": pattern, "$options": "i"}}, _RELEASED_RUNS]},
             ]
         }
         filters = {"$and": [filters, text_filter]} if filters else text_filter
@@ -268,21 +413,16 @@ def find_relevant_runs(
     min_score: int = 2,
     user_id: Optional[str] = None,
 ) -> list[dict[str, Any]]:
-    """Find past approved runs with keyword overlap against ``scenario``.
+    """Find past published runs with keyword overlap against ``scenario``.
 
-    Approved-only memory: only runs marked review_status='approved' (or legacy
-    runs with no review_status field) are eligible. Each result includes a
+    Published-only memory: held, pending and rejected runs are never reused. Each result includes a
     human-readable ``why`` explanation and the overlapping keywords.
     """
     filters: dict[str, Any] = {}
     if user_id is not None:
         filters["user_id"] = str(user_id)
-    # Approved-only memory. Legacy runs without review_status are allowed so
-    # older saved history still works.
-    filters["$or"] = [
-        {"review_status": "approved"},
-        {"review_status": {"$exists": False}},
-    ]
+    # Legacy runs without review_status are allowed so older history still works.
+    filters.update(_RELEASED_RUNS)
     try:
         cursor = (
             get_collection(COLLECTION)
@@ -352,23 +492,29 @@ def publish_run_review(
     *,
     review_action: str,
     recommendation: Optional[str] = None,
-    review_status: str = "approved",
+    review_status: str = "published",
     review_note: Optional[str] = None,
     reviewed_by_username: Optional[str] = None,
     reviewed_at: Optional[datetime] = None,
+    content: Optional[dict[str, Any]] = None,
 ) -> bool:
-    """Apply an administrator review decision to the stored scenario run."""
+    """Apply an administrator review decision to the stored scenario run.
+
+    ``content`` restores AI output (agents, report, evidence) from the review.
+    """
     # Keep the two status representations in lockstep. Previously an approved
     # run kept status="completed" and requires_approval=True, producing
     # conflicting human-review statuses in the UI.
-    approved = review_status == "approved"
+    released = review_status == "published"
     updates: dict[str, Any] = {
         "review_status": review_status,
         "status": review_status,
         "review_action": review_action,
-        "requires_approval": not approved,
+        "requires_approval": not released,
+        "awaiting_publication": review_status == "approved",
+        **(content or {}),
     }
-    if approved:
+    if released:
         updates["approval_reason"] = ""
     if review_note is not None:
         updates["review_note"] = review_note
@@ -381,7 +527,7 @@ def publish_run_review(
         updates["agents"] = []
         updates["agent_count"] = 0
         updates["report"] = {}
-    elif review_action == "edit_approve" and recommendation is not None:
+    elif recommendation is not None:
         updates["recommendation"] = recommendation
     try:
         result = get_collection(COLLECTION).update_one(
@@ -533,3 +679,127 @@ def get_quality_stats(user_id: Optional[str] = None) -> dict[str, Any]:
             "worked_rate": _percent(worked, outcome_given),
         },
     }
+
+
+class ExecutionBusy(RuntimeError):
+    """Another process is still running this request id."""
+
+
+def _execution_id(user_id: str, request_id: str) -> str:
+    return f"{user_id}:{request_id}"
+
+
+def claim_execution(user_id: str, request_id: str) -> tuple[int, dict[str, Any]]:
+    """Atomically take ownership of a request id.
+
+    Returns the new attempt number and the previous attempt's document (empty
+    for a first attempt), so its history can be kept.
+    """
+    key = _execution_id(user_id, request_id)
+    now = datetime.now(timezone.utc)
+    owner = {"status": "running", "heartbeat_at": now}
+    try:
+        collection = get_collection(EXECUTIONS)
+        previous = collection.find_one({"_id": key})
+        if previous is None:
+            collection.insert_one({
+                "_id": key, "user_id": user_id, "request_id": request_id, "attempt": 1,
+                "started_at": now, "agents": {}, "conditions": {}, "events": [], **owner,
+            })
+            return 1, {}
+        heartbeat = previous.get("heartbeat_at")
+        if previous.get("status") == "running" and heartbeat:
+            if now - heartbeat.replace(tzinfo=timezone.utc) < STALE_AFTER:
+                raise ExecutionBusy(request_id)
+            _expire_stale({"_id": key})
+            previous = collection.find_one({"_id": key})
+        attempt = previous.get("attempt", 1) + 1
+        taken = collection.update_one(
+            {"_id": key, "attempt": previous.get("attempt", 1)},
+            {"$set": {"attempt": attempt, **owner}},
+        )
+        if not taken.matched_count:
+            raise ExecutionBusy(request_id)
+        return attempt, previous
+    except DuplicateKeyError as error:
+        raise ExecutionBusy(request_id) from error
+    except PyMongoError as error:
+        raise StorageError(f"Could not record the execution: {error}") from error
+
+
+def save_execution_state(user_id: str, request_id: str, attempt: int, state: dict[str, Any]) -> None:
+    """Write the whole current state, so a missed write is repaired by the next."""
+    try:
+        get_collection(EXECUTIONS).update_one(
+            {"_id": _execution_id(user_id, request_id), "attempt": attempt},
+            {"$set": {**state, "user_id": user_id, "request_id": request_id,
+                      "heartbeat_at": datetime.now(timezone.utc)}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        pass  # a newer attempt owns this request id
+    except PyMongoError as error:
+        raise StorageError(f"Could not save execution progress: {error}") from error
+
+
+def _expire_stale(filters: dict[str, Any]) -> None:
+    """Mark executions whose owning process stopped as interrupted."""
+    collection = get_collection(EXECUTIONS)
+    cutoff = datetime.now(timezone.utc) - STALE_AFTER
+    for doc in list(collection.find({**filters, "status": "running", "heartbeat_at": {"$lt": cutoff}})):
+        at = doc["heartbeat_at"].replace(tzinfo=timezone.utc).isoformat()
+        agents = doc.get("agents") or {}
+        events = list(doc.get("events") or [])
+        for node_id, entry in agents.items():
+            if entry.get("status") == "running":
+                entry.update(status="error", finished_at=at, error=INTERRUPTED_MESSAGE)
+                events.append({"type": "failed", "node": node_id, "at": at,
+                               "detail": INTERRUPTED_MESSAGE, "from": []})
+        events.append({"type": "run_interrupted", "node": "", "at": at,
+                       "detail": "No further progress was recorded.", "from": []})
+        collection.update_one(
+            {"_id": doc["_id"], "status": "running", "heartbeat_at": doc["heartbeat_at"]},
+            {"$set": {"status": "interrupted", "agents": agents, "events": events,
+                      "finished_at": at}},
+        )
+
+
+def _execution_match(user_id: str, ref: str) -> dict[str, Any]:
+    return {"user_id": user_id, "$or": [{"request_id": ref}, {"run_id": ref}]}
+
+
+def find_execution(user_id: str, ref: str) -> Optional[dict[str, Any]]:
+    """One execution by request id or run id, owned by ``user_id``."""
+    try:
+        _expire_stale(_execution_match(user_id, ref))
+        return get_collection(EXECUTIONS).find_one(_execution_match(user_id, ref), NO_ID)
+    except PyMongoError as error:
+        raise StorageError(f"Could not load execution progress: {error}") from error
+
+
+def list_executions(user_id: str, limit: int = 20, skip: int = 0) -> list[dict[str, Any]]:
+    """Recent executions, including ones that failed and never produced a run."""
+    fields = ("request_id", "run_id", "status", "attempt", "scenario", "started_at", "finished_at")
+    try:
+        _expire_stale({"user_id": user_id})
+        rows = (get_collection(EXECUTIONS)
+                .find({"user_id": user_id}, {"_id": 0, **{name: 1 for name in fields}})
+                .sort("started_at", DESCENDING).skip(max(skip, 0)).limit(max(min(limit, 100), 1)))
+        return [
+            {key: value.replace(tzinfo=timezone.utc).isoformat() if isinstance(value, datetime) else value
+             for key, value in row.items()}
+            for row in rows
+        ]
+    except PyMongoError as error:
+        raise StorageError(f"Could not list executions: {error}") from error
+
+
+def append_execution_event(user_id: str, run_id: str, event: dict[str, Any]) -> None:
+    """Add a later event (such as publication) to a finished execution."""
+    try:
+        get_collection(EXECUTIONS).update_one(
+            {"user_id": user_id, "run_id": run_id, "status": {"$ne": "running"}},
+            {"$push": {"events": event}},
+        )
+    except PyMongoError as error:
+        raise StorageError(f"Could not record the execution event: {error}") from error

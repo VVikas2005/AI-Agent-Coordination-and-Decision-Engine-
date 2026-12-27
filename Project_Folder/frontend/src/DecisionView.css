@@ -21,7 +21,7 @@
 .ws-shell .di-steps--medium .is-on { background: var(--ws-gold); }
 .ws-shell .di-steps--high .is-on { background: var(--ws-mint); }
 .ws-shell .di-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); align-items: start; gap: 16px; }
-.ws-shell .di-filter { display: grid; gap: 4px; font-size: 12px; }
+.ws-shell .di-filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 12px; }
 .ws-shell .di-filter select { padding: 9px; border: 1px solid var(--ws-border-strong); border-radius: 8px; background: var(--ws-card); color: var(--ws-text); color-scheme: dark; }
 .ws-shell .di-list { max-height: 70vh; overflow-y: auto; margin-top: 10px; }
 .ws-shell .di-list button { display: block; width: 100%; padding: 10px; border: 0; border-top: 1px solid var(--ws-border); background: none; color: var(--ws-text); text-align: left; cursor: pointer; }
@@ -37,3 +37,14 @@
   .ws-shell .di-meter { grid-template-columns: minmax(0, 1fr) auto; }
   .ws-shell .di-meter > :first-child { grid-column: 1 / -1; }
 }
+
+.di-link { margin-right: .5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.di .di-filter select { max-width: 100%; }
+.ws-shell .di-reply { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
+.ws-shell .di-reply label { display: grid; gap: 4px; width: 100%; font-size: 12px; }
+.ws-shell .di-reply textarea, .ws-shell .review-controls input, .ws-shell .review-comment input[type="text"] { width: 100%; padding: 9px; border: 1px solid var(--ws-border-strong); border-radius: 8px; background: var(--ws-card); color: var(--ws-text); font: inherit; }
+.ws-shell .review-controls, .ws-shell .review-comment { display: grid; gap: 8px; margin-top: 12px; }
+.ws-shell .review-record { overflow-wrap: anywhere; }
+.ws-shell .review-record h3 { margin: 16px 0 6px; font-size: 13px; color: var(--ws-text); }
+.ws-shell .review-record pre { max-height: 200px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.ws-shell .review-reviewer { margin: 0 0 16px; max-width: 260px; }

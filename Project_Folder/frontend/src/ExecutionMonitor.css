@@ -14,6 +14,33 @@
 .xm-row--running .xm-track span { background: #c58a1b; }
 .xm-row--failed .xm-track span { background: #b8433a; }
 .xm small { display: block; }
+.xm-history { margin-top: 10px; }
+.xm-history ol { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow: auto; font-size: 0.85em; }
+.xm-history li { padding: 3px 0; overflow-wrap: anywhere; }
+.xm-history time { font-variant-numeric: tabular-nums; opacity: 0.75; margin-right: 6px; }
 .xm-retry { color: #8a5d0a; }
 .xm-error { color: #b8433a; margin: 4px 0; overflow-wrap: anywhere; }
 .xm pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; font-size: 0.85em; }
+
+/* Workspace only: the light-surface colours inherited from .app are unreadable on the dark theme. */
+.ws-shell :is(.result-panel, .dash, .xm-past) .xm { --text-h: var(--ws-text); color: var(--ws-text); }
+.ws-shell :is(.result-panel, .dash, .xm-past) .wg--completed .wg-state { color: #6fc9a3; }
+.ws-shell :is(.result-panel, .dash, .xm-past) .wg--failed .wg-state,
+.ws-shell :is(.result-panel, .dash, .xm-past) .xm-error { color: #f0968b; }
+.ws-shell :is(.result-panel, .dash, .xm-past) .xm-retry { color: var(--ws-gold); }
+.ws-shell :is(.result-panel, .dash, .xm-past) .report-subhead { color: var(--ws-muted); }
+.ws-shell :is(.result-panel, .dash, .xm-past) .report-badge,
+.ws-shell :is(.result-panel, .dash, .xm-past) .agent-exec-card { background: var(--ws-elevated); }
+.ws-shell :is(.result-panel, .dash, .xm-past) .report-badge,
+.ws-shell :is(.result-panel, .dash, .xm-past) .agent-exec-top strong { color: var(--ws-text); }
+.ws-shell :is(.result-panel, .dash, .xm-past) .wg--running .wg-state { color: #e3a83c; }
+.xm-replay { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.xm-replay input { flex: 1; min-width: 140px; }
+.xm-replay small { flex-basis: 100%; overflow-wrap: anywhere; }
+.xm-replay button, .xm-past button { font: inherit; color: inherit; background: transparent; border: 1px solid rgba(95, 111, 104, 0.45); border-radius: 8px; padding: 4px 12px; cursor: pointer; }
+.xm-past { margin-top: 24px; }
+.ws-shell .xm-past { color: var(--ws-text); }
+.xm-past .xm-head h3 { color: inherit; }
+.xm-past .xm-past-row { display: flex; flex-wrap: wrap; gap: 4px 12px; width: 100%; margin-bottom: 8px; padding: 8px 12px; text-align: left; }
+.xm-past-row strong { text-transform: capitalize; }
+.xm-past-row span { flex-basis: 100%; overflow-wrap: anywhere; }

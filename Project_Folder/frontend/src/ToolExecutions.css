@@ -27,3 +27,8 @@
   .ws-shell .tx-list time { grid-column: 2 / -1; }
   .ws-shell .tx-body { padding-left: 0; }
 }
+.ws-shell .tx-scroll { overflow-x: auto; }
+.ws-shell .tx table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ws-shell .tx th, .ws-shell .tx td { padding: 8px 10px; border-top: 1px solid var(--ws-border); text-align: left; white-space: nowrap; color: var(--ws-text); }
+.ws-shell .tx > .dash-card + .dash-card { margin-top: 16px; }
+.ws-shell .tx-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }

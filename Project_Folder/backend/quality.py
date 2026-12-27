@@ -10,6 +10,8 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from db.repository.scenario_runs import review_status_of
+
 
 def _rate(part: int, total: int) -> Optional[float]:
     return round((part / total) * 100, 1) if total else None
@@ -38,14 +40,14 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
     direct_approved = sum(
         1
         for review in items
-        if review.get("status") == "approved"
+        if review_status_of(review) == "published"
         and not review.get("approval_reason")
         and not review.get("review_action")
     )
     published = [
         review
         for review in items
-        if review.get("status") == "approved"
+        if review_status_of(review) == "published"
         and (review.get("approval_reason") or review.get("review_action"))
     ]
     ai_approved = sum(
@@ -59,6 +61,11 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
     )
     decided = ai_approved + edited_approved + manual_published
 
+    by_status = {
+        name: sum(1 for review in items if review.get("status") and review_status_of(review) == name)
+        for name in ("approved", "rejected", "needs_clarification")
+    }
+
     turnarounds_ms: list[int] = []
     for review in items:
         created = _utc_naive(review.get("created_at"))
@@ -71,6 +78,9 @@ def summarize_reviews(reviews: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "review_required": review_required,
         "review_required_rate": _rate(review_required, total),
         "pending": pending,
+        "awaiting_publication": by_status["approved"],
+        "rejected": by_status["rejected"],
+        "needs_clarification": by_status["needs_clarification"],
         "direct_approved": direct_approved,
         "published": len(published),
         "ai_approved": ai_approved,

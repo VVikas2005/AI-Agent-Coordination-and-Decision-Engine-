@@ -18,7 +18,7 @@ with `ADMIN_USERNAME` and `ADMIN_PASSWORD`. Change the default password before
 using this outside local development.
 
 Long-term memory and the run history use `MONGO_URI` / `MONGO_DB_NAME`
-(default `mongodb://127.0.0.1:27017` / `agent_engine`); `MONGODB_URI` and
+(default `mongodb://127.0.0.1:27017` / `ai_decision_engine`); `MONGODB_URI` and
 `MONGODB_DB_NAME` are accepted as aliases.
 
 Install backend dependencies from `Project_Folder/`:
@@ -35,8 +35,6 @@ python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 
 Set `OLLAMA_BASE_URL` to override the default `http://127.0.0.1:11434`, or set
 `OLLAMA_MODEL` to use another locally installed Ollama model.
-LLM requests use LangChain's `ChatOllama` integration while preserving the
-existing five-role workflow and response validation.
 
 ## Scenario API
 
@@ -56,23 +54,33 @@ existing five-role workflow and response validation.
 - `GET /api/runs/stats` returns the total number of stored runs.
 - `GET /api/runs/{run_id}` returns one stored run with all agent outputs.
 
-Before analyzing, the route selects the Research Agent's
-`search_approved_decisions` tool to load up to three recent runs that share at
-least two meaningful keywords with the new scenario. The search is scoped to
-the signed-in user and returns approved history only. Its scenario and
-recommendation summaries are added to the Planning, Research, Analysis, and
-Decision prompts as reference context. The saved document records those ids in
-`memory_used`. A memory lookup failure is logged and does not block analysis.
+## Execution progress (Stage 9)
 
-The Research Agent's internal `search_approved_decisions` tool is the current
-tool integration: the role-scoped registry validates the request, searches only
-the signed-in user's approved history, and records the result and duration in
-the application log. It is read-only and its results are historical context,
-not live evidence. External research services and business-action APIs are not
-connected; agents must not claim to have used them.
+Each analysis is recorded in the `workflow_executions` collection: status,
+attempts, events and intermediate outputs. Retention is unlimited.
+
+- `GET /api/scenarios/progress/{id}` returns the state by request id or run id.
+- `GET /api/scenarios/progress/{id}/stream` is a Server-Sent Events stream of
+  the same state, sent whenever it changes. It closes after 25 seconds and
+  the client reconnects.
+- `GET /api/scenarios/executions?limit=20&skip=0` lists your executions,
+  including failed and interrupted ones.
+
+Intermediate outputs are returned only once the run is approved and was not
+replaced manually. A running execution refreshes a heartbeat every 5 seconds;
+after 30 seconds without one it is marked `interrupted`. Interrupted analyses
+are not resumed automatically. Behind a proxy, disable response buffering for
+the stream.
+
+Before analyzing, the route calls `scenario_runs.find_relevant_runs()` to load
+up to three recent runs that share at least two meaningful keywords with the
+new scenario. Their scenario and recommendation summaries are added to the
+Planning, Research, Analysis, and Decision prompts as reference context. The
+saved document records those ids in `memory_used`. A memory lookup failure is
+logged and does not block the analysis.
 
 The workflow roles are Planning, Research, Analysis, Decision, and Response
-Generation. The Research Agent identifies facts and information to verify
-from the supplied scenario and approved-history context; it does not access
-external sources. Ollama errors are returned explicitly; the API does not
-substitute a canned recommendation when the model is unavailable.
+Generation. The Research Agent currently identifies facts and information to
+verify from the supplied scenario; it does not access external sources. Ollama
+errors are returned explicitly; the API does not substitute a canned
+recommendation when the model is unavailable.

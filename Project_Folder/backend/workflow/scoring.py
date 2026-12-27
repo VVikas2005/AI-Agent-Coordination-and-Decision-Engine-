@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+from db.repository import tool_executions
 import re
 from typing import Any
 
@@ -153,6 +154,7 @@ def _extract_cost(option: dict[str, Any]) -> float | None:
     return None
 
 
+@tool_executions.tracked("score_options")
 def build_decision_matrix(options: list[dict[str, Any]], criteria: list[dict[str, Any]], constraints: dict[str, Any]) -> dict[str, Any]:
     criteria = normalize_weights(criteria)
     rows = [score_option(opt, criteria, constraints) for opt in (options or [])]

@@ -542,7 +542,7 @@ export function getRiskSummary(result) {
   const explicit = result.risk_level || report.risk_level;
 
   let level = "";
-  let basis = "";
+  let basis;
   if (typeof explicit === "string" && /^(low|medium|high)$/i.test(explicit.trim())) {
     level = explicit.trim().toLowerCase();
     basis = "Reported by the backend";
@@ -620,7 +620,7 @@ export function getExecutiveSections(result) {
     alternatives,
     uncertainties,
     nextActions,
-    humanReview: Boolean(result.requires_approval || result.approval_reason),
+    humanReview: Boolean(result.requires_approval || result.approval_reason || result.review_action),
     reviewReason: result.approval_reason || "",
   };
 }

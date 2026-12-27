@@ -1,11 +1,19 @@
+import logging
 import os
+import threading
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request, status
 from pymongo import ASCENDING
 from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
 from backend.security import hash_password
+from db.mongo import StorageError, get_db_name
+from db.repository import scenario_runs, tool_executions
+
+logger = logging.getLogger(__name__)
+_connect_lock = threading.Lock()
 
 
 def normalize_username(username: str) -> str:
@@ -33,6 +41,7 @@ def initialize_database(database: Database) -> None:
     sessions.create_index("token_hash", unique=True)
     sessions.create_index("expires_at", expireAfterSeconds=0)
     reviews.create_index([("status", ASCENDING), ("created_at", ASCENDING)])
+    reviews.create_index([("user_id", ASCENDING), ("run_id", ASCENDING)])
     # A repeated client request_id must never create a second review/run.
     # Partial index keeps legacy reviews without request_id valid.
     reviews.create_index(
@@ -85,8 +94,39 @@ def initialize_database(database: Database) -> None:
             )
 
 
+def connect_database(state) -> Database | None:
+    """Initialise the database once MongoDB answers; ``None`` until it does.
+
+    Called at startup and again by later requests, so an API that started
+    before MongoDB recovers without a restart.
+    """
+    client = getattr(state, "mongo_client", None)
+    if client is None:
+        return None
+    with _connect_lock:
+        if getattr(state, "database", None) is not None:
+            return state.database
+        try:
+            client.admin.command("ping")
+            database = client[get_db_name()]
+            initialize_database(database)
+        except PyMongoError as error:
+            logger.warning("MongoDB unavailable: %s", error)
+            return None
+        try:
+            scenario_runs.ensure_indexes()
+            tool_executions.ensure_indexes()
+            logger.info("Long-term memory ready (database=%s)", get_db_name())
+        except StorageError as error:
+            logger.warning("Long-term memory storage unavailable: %s", error)
+        state.database = database
+        return database
+
+
 def get_database(request: Request) -> Database:
     database = getattr(request.app.state, "database", None)
+    if database is None:
+        database = connect_database(request.app.state)
     if database is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

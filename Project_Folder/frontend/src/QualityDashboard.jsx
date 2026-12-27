@@ -1,3 +1,5 @@
+import LoadError from "./LoadError";
+
 function formatRate(value) {
   return typeof value === "number" ? `${value.toFixed(1)}%` : "No data";
 }
@@ -93,12 +95,14 @@ function QualityDashboard({
             {isAdmin ? (
               <>
                 Platform oversight,
+                {" "}
                 <br />
                 <span>by the numbers.</span>
               </>
             ) : (
               <>
                 See what
+                {" "}
                 <br />
                 <span>actually works.</span>
               </>
@@ -127,8 +131,8 @@ function QualityDashboard({
       {status === "loading" ? (
         <div className="quality-state">Loading quality data...</div>
       ) : status === "error" ? (
-        <div className="quality-state quality-state--error" role="alert">
-          {error || "Could not load quality data."}
+        <div className="quality-state quality-state--error">
+          <LoadError message={error || "Could not load quality data."} onRetry={onRefresh} />
         </div>
       ) : (
         <>
@@ -226,6 +230,9 @@ function QualityDashboard({
                 { label: "Manual published", value: reviews.manual_published ?? 0, tone: "amber" },
                 { label: "Direct approved", value: reviews.direct_approved ?? 0, tone: "mint" },
                 { label: "Pending", value: reviews.pending ?? 0, tone: "slate" },
+                { label: "Needs clarification", value: reviews.needs_clarification ?? 0, tone: "amber" },
+                { label: "Awaiting publication", value: reviews.awaiting_publication ?? 0, tone: "mint" },
+                { label: "Rejected", value: reviews.rejected ?? 0, tone: "rose" },
               ]}
             />
           </div>

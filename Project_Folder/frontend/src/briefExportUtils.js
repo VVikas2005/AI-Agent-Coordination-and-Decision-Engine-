@@ -1,3 +1,5 @@
+import { statusMeta } from "./decisionData";
+
 const SECTION_LABELS =
   "recommendation|do now|reassess if|executive summary|original objective|final recommendation|decision justification|implementation roadmap|contingency plan|risks and mitigation|missing information|assumptions and limitations|human review|final conclusion";
 
@@ -68,7 +70,7 @@ export function buildMarkdownBrief(result) {
   const lines = [
     `# Decision Brief — ${runId}`,
     "",
-    `**Status:** ${status === "pending_review" ? "Waiting for administrator review" : status}`,
+    `**Status:** ${status === "completed" ? status : statusMeta(status).label}`,
     "",
     `**Scenario:** ${cleanText(result?.scenario) || "Not provided"}`,
     "",

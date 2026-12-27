@@ -4,17 +4,17 @@ import "./App.css";
 import "./WorkspaceUI.css";
 import "./StageOne.css";
 import Dashboard from "./Dashboard";
-import { RUN_STATUS } from "./runStatus";
 import { normalizeAgentStatus } from "./WorkspaceVisuals";
 import AuthPanel from "./AuthPanel";
 import BriefExport from "./BriefExport";
 import EvidencePanel from "./EvidencePanel";
-import ExecutionMonitor from "./ExecutionMonitor";
+import ExecutionMonitor, { ExecutionHistory } from "./ExecutionMonitor";
 import ReportDetails from "./ReportDetails";
-import QualityDashboard from "./QualityDashboard";
 import "./Polish.css";
 import "./DecisionView.css";
-import { recordedConfidence, REVIEW_STATUS } from "./decisionData";
+import { isPublished, recordedConfidence, statusMeta, wasReviewed, withheldNotice } from "./decisionData";
+import LoadError from "./LoadError";
+import "./Stage12.css";
 import TemplateFields from "./ScenarioTemplates";
 import { SCENARIO_TEMPLATES } from "./templateCatalog";
 import {
@@ -29,13 +29,14 @@ import {
   getExecutiveSections,
   getRiskSummary,
 } from "./WorkspaceVisuals";
-import { apiRequest, UNAUTHORIZED_EVENT } from "./api";
+import { apiRequest, followProgress, UNAUTHORIZED_EVENT } from "./api";
 
 // Loaded on demand to keep the first download small.
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const LandingPage = lazy(() => import("./LandingPage"));
 const DecisionsPage = lazy(() => import("./DecisionsPage"));
 const ToolExecutions = lazy(() => import("./ToolExecutions"));
+const QualityDashboard = lazy(() => import("./QualityDashboard"));
 
 const AGENT_DETAILS = {
   planning: {
@@ -81,6 +82,9 @@ const AGENT_DETAILS = {
     note: "Turns the decision and supporting evidence into a clear brief for the user.",
   },
 };
+
+// Metric colours describe risk, so high confidence takes the low-risk colour.
+const CONFIDENCE_TONE = { high: "is-low-risk", medium: "is-medium", low: "is-high" };
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
@@ -216,6 +220,8 @@ function App() {
   );
   const [authMessage, setAuthMessage] = useState("");
   const [showAuth, setShowAuth] = useState(false);
+  const [sessionError, setSessionError] = useState("");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
 
   useEffect(() => {
     const savedToken = readStoredToken();
@@ -227,13 +233,17 @@ function App() {
         if (isCurrent) {
           setToken(savedToken);
           setCurrentUser(user);
+          setSessionError("");
         }
       })
       .catch((authError) => {
-        if (authError?.status === 401 || authError?.status === 403) {
-          clearStoredToken();
+        const rejected = authError?.status === 401 || authError?.status === 403;
+        if (rejected) clearStoredToken();
+        if (isCurrent) {
+          setAuthMessage(errorMessage(authError));
+          // An unreachable backend does not end the session; offer a retry.
+          setSessionError(rejected ? "" : errorMessage(authError));
         }
-        if (isCurrent) setAuthMessage(errorMessage(authError));
       })
       .finally(() => {
         if (isCurrent) setAuthChecking(false);
@@ -242,7 +252,7 @@ function App() {
     return () => {
       isCurrent = false;
     };
-  }, []);
+  }, [sessionAttempt]);
 
   useEffect(() => {
     function handleUnauthorized() {
@@ -282,6 +292,20 @@ function App() {
     return (
       <main className="auth-loading">
         <p>Checking your session…</p>
+      </main>
+    );
+  }
+  if (sessionError && !token) {
+    return (
+      <main className="page-fallback">
+        <h1>Your session could not be checked</h1>
+        <LoadError
+          message={sessionError}
+          onRetry={() => { setAuthChecking(true); setSessionAttempt((n) => n + 1); }}
+        />
+        <button type="button" onClick={() => { clearStoredToken(); setSessionError(""); setAuthMessage(""); }}>
+          Sign out
+        </button>
       </main>
     );
   }
@@ -337,7 +361,12 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [enhancementNote, setEnhancementNote] = useState("");
+  const [enhanceError, setEnhanceError] = useState("");
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [openingRunId, setOpeningRunId] = useState(null);
+  const openRequest = useRef(0);
+  const failedSubmission = useRef(null);
   const [pollError, setPollError] = useState("");
   const [backendStatus, setBackendStatus] = useState("checking");
   const [backendMessage, setBackendMessage] = useState("");
@@ -356,7 +385,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const requestIdRef = useRef(null);
   const [monitorId, setMonitorId] = useState(null);
   const pendingScenarioId =
-    result?.status === "pending_review" ? result.id : null;
+    result?.status && !["published", "rejected"].includes(result.status) ? result.id : null;
+  const pendingRunId = pendingScenarioId ? result.run_id : null;
 
   async function loadHistory(query = "") {
     setHistoryStatus("loading");
@@ -389,9 +419,20 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   }
 
   async function openHistoryRun(runId) {
+    // The workspace is showing the running analysis and will be replaced by its
+    // result, so a saved run opens on the Decisions page meanwhile.
+    if (analysisInFlight.current) {
+      openDecision(runId);
+      return;
+    }
     setHistoryError("");
+    const request = ++openRequest.current;
+    setOpeningRunId(runId);
     try {
       const run = await apiRequest(`/api/runs/${runId}`, token);
+      if (request !== openRequest.current) return; // a later click won
+      setPollError("");
+      setEnhanceError("");
       setMonitorId(null);
       setResult(run);
       setSelectedRunId(runId);
@@ -407,6 +448,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setHistoryError(errorMessage(loadError));
       // The message is shown on History, so go there if opened from elsewhere.
       setActivePage("history");
+    } finally {
+      if (request === openRequest.current) setOpeningRunId(null);
     }
   }
 
@@ -500,9 +543,14 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         ]);
 
         if (isCurrent) {
-          setBackendStatus("online");
-          setBackendMessage(health.message);
+          const degraded = health.status === "degraded";
+          setBackendStatus(degraded ? "degraded" : "online");
+          setBackendMessage(
+            degraded ? "The database is unavailable. Check that MongoDB is running." : health.message,
+          );
           setAgents(availableAgents);
+          // Keep checking, so the header notices a later outage or recovery.
+          retryTimer = window.setTimeout(loadWorkspace, degraded ? 5000 : 30000);
         }
       } catch (loadError) {
         if (isCurrent) {
@@ -524,6 +572,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     if (!pendingScenarioId) return undefined;
     let isCurrent = true;
     let refreshInFlight = false;
+    let retryTimer = null;
 
     async function refreshPendingResult() {
       if (!isCurrent || refreshInFlight) return;
@@ -539,28 +588,70 @@ function UserWorkspace({ token, currentUser, onLogout }) {
           );
           setError("");
           setPollError("");
-          if (latest.status === "approved") {
+          if (latest.status === "published") {
             void loadHistory(historyQuery);
           }
         }
       } catch (pollError) {
-        if (isCurrent) setPollError(errorMessage(pollError));
+        if (isCurrent) {
+          setPollError(errorMessage(pollError));
+          window.clearTimeout(retryTimer);
+          if (pollError.status !== 404) {
+            retryTimer = window.setTimeout(refreshPendingResult, 5000);
+          }
+        }
       } finally {
         refreshInFlight = false;
       }
     }
 
     void refreshPendingResult();
-    const timer = window.setInterval(refreshPendingResult, 5000);
+    // The server pushes the review decision. Records without a run id cannot
+    // be followed, so only those are still checked on a slow timer.
+    let stop;
+    let seenStatus = null;
+    if (pendingRunId) {
+      stop = followProgress(pendingRunId, token, {
+        onData: (data) => {
+          if (data.review_status && data.review_status !== seenStatus) {
+            seenStatus = data.review_status;
+            void refreshPendingResult();
+          }
+        },
+        onError: (message) => message && setPollError(message),
+        keepGoing: () => isCurrent,
+      });
+    } else {
+      const timer = window.setInterval(refreshPendingResult, 30000);
+      stop = () => window.clearInterval(timer);
+    }
     return () => {
       isCurrent = false;
-      window.clearInterval(timer);
+      window.clearTimeout(retryTimer);
+      stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingScenarioId, token]);
+  }, [pendingScenarioId, pendingRunId, token]);
+
+  async function checkForUpdates() {
+    const id = result?.id;
+    if (!id || checking) return;
+    setChecking(true);
+    try {
+      const latest = await apiRequest(`/api/scenarios/${id}`, token);
+      setResult((current) => (current?.id === id ? latest : current));
+      setPollError("");
+      if (latest.status === "published") await loadHistory(historyQuery);
+    } catch (checkError) {
+      setPollError(errorMessage(checkError));
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function enhanceScenario() {
     setEnhancementNote("");
+    setEnhanceError("");
     const text = scenario.trim();
     if (!text || isEnhancing || isAnalyzing) return;
 
@@ -579,15 +670,16 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setMonitorId(null);
       setResult(null);
       setSelectedRunId(null);
-    } catch (enhanceError) {
-      setError(errorMessage(enhanceError));
+    } catch (failure) {
+      // Shown beside the editor; it must not replace an open decision brief.
+      setEnhanceError(errorMessage(failure));
     } finally {
       setIsEnhancing(false);
     }
   }
 
   async function handleSubmit(event) {
-    event.preventDefault();
+    event?.preventDefault();
     const submittedScenario = scenario.trim();
     if (
       !submittedScenario ||
@@ -599,8 +691,14 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     }
 
     analysisInFlight.current = true;
-    requestIdRef.current = createRequestId();
+    // Retrying the same text reuses its request id, so a run the server already
+    // finished is returned instead of being analysed a second time.
+    const failed = failedSubmission.current;
+    requestIdRef.current =
+      failed?.scenario === submittedScenario ? failed.requestId : createRequestId();
     setError("");
+    setEnhanceError("");
+    setPollError("");
     setEnhancementNote("");
     setMonitorId(null);
       setResult(null);
@@ -624,8 +722,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       setSelectedAgentOutput(response.agents?.[0]?.id || "");
       setFeedbackNote("");
       setFeedbackMessage("");
+      failedSubmission.current = null;
       await loadHistory(historyQuery);
     } catch (analysisError) {
+      failedSubmission.current = { scenario: submittedScenario, requestId: requestIdRef.current };
       setError(errorMessage(analysisError));
     } finally {
       requestIdRef.current = null;
@@ -694,7 +794,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
         </nav>
         <div className="topbar-actions">
           <div
-            className={`connection-status connection-status--${backendStatus}`}
+            className={`connection-status connection-status--${backendStatus === "degraded" ? "offline" : backendStatus}`}
             role="status"
           >
             <span className="status-dot" aria-hidden="true" />
@@ -702,7 +802,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
               ? "Connecting"
               : backendStatus === "online"
                 ? "Backend connected"
-                : "Backend unavailable"}
+                : backendStatus === "degraded"
+                  ? "Database unavailable"
+                  : "Backend unavailable"}
           </div>
           <span className="signed-in-user" title={currentUser.username}>
             {currentUser.username}
@@ -872,6 +974,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           </>
                         )}
                       </button>
+                      {enhanceError ? (
+                        <span className="enhance-note enhance-note--error" role="alert">{enhanceError}</span>
+                      ) : null}
                       {enhancementNote ? (
                         <span className="enhance-note">{enhancementNote}</span>
                       ) : null}
@@ -953,7 +1058,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         <span className="ws-mono-label">WORKFLOW IN PROGRESS</span>
                         <h3>Analyzing your scenario from every angle.</h3>
                         <p>
-                          Five agents are coordinating in sequence using the
+                          Five agents are coordinating, with follow-up checks when needed, using the
                           local Ollama model. This can take a few minutes on a
                           local CPU — please keep this page open.
                         </p>
@@ -974,41 +1079,47 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                     <div>
                       <h3>Analysis could not be completed</h3>
                       <p>{error}</p>
-                      {backendStatus === "offline" && backendMessage && (
+                      {["offline", "degraded"].includes(backendStatus) && backendMessage && (
                         <p className="error-hint">{backendMessage}</p>
+                      )}
+                      {failedSubmission.current && scenario.trim().length >= 3 && (
+                        <button type="button" className="dash-btn" onClick={() => void handleSubmit()}>
+                          Try again
+                        </button>
                       )}
                     </div>
                   </div>
                   </motion.div>
-                ) : result?.status && result.status !== "approved" ? (
+                ) : result && !isPublished(result) ? (
                   <motion.div key="pending" {...briefMotion}>
-                    <div className={`pending-state pending-state--${result.status || "pending_review"}`} role="status">
+                    <div className={`pending-state pending-state--${result.status}`} role="status">
                       <span className="pending-icon" aria-hidden="true">!</span>
-                      <h3>
-                        {result.status === "pending_review"
-                          ? "Waiting for administrator review"
-                          : `Review status: ${REVIEW_STATUS[result.status]?.label || result.status}`}
-                      </h3>
-                      <p>
-                        {result.approval_reason ||
-                          "This decision needs an additional review."}
-                      </p>
-                      <p className="pending-note">
-                        The recommendation will appear here after an admin approves the AI draft or publishes a manual recommendation.
-                      </p>
+                      <span className={`agent-state agent-state--${statusMeta(result.status).tone}`}>
+                        {statusMeta(result.status).label}
+                      </span>
+                      <h3>{withheldNotice(result.status).title}</h3>
+                      {result.approval_reason ? <p>Why it was reviewed: {result.approval_reason}</p> : null}
+                      {result.review_note ? <p>Reviewer: {result.review_note}</p> : null}
+                      <p className="pending-note">{withheldNotice(result.status).message}</p>
                       {result.reviewed_by_username ? (
                         <p className="pending-note">Reviewed by {result.reviewed_by_username}.</p>
                       ) : null}
                       {pollError ? (
-                        <p className="pending-note" role="alert">{pollError}</p>
+                        <p className="pending-note" role="alert">Could not check for updates: {pollError}</p>
                       ) : null}
                     </div>
-                    {result.run_id && (
-                      <button type="button" className="dash-btn di-open" onClick={() => openDecision(result.run_id)}>
-                        View review details
-                      </button>
-                    )}
-                    <EvidencePanel evidence={result.evidence} />
+                    <div className="pending-actions">
+                      {result.run_id && (
+                        <button type="button" className="dash-btn" onClick={() => openDecision(result.run_id)}>
+                          {result.status === "needs_clarification" ? "Answer the reviewer" : "View review details"}
+                        </button>
+                      )}
+                      {result.id && (
+                        <button type="button" className="dash-btn" onClick={() => void checkForUpdates()} disabled={checking}>
+                          {checking ? "Checking…" : "Check for updates"}
+                        </button>
+                      )}
+                    </div>
                   </motion.div>
                 ) : result ? (
                   <motion.div key="result" {...briefMotion}>
@@ -1035,7 +1146,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                             }
                           >
                             <span className="ws-metric-label">Confidence</span>
-                            <strong className={`ws-metric-value is-${String(result.confidence).toLowerCase()}`}>
+                            <strong className={`ws-metric-value ${CONFIDENCE_TONE[String(result.confidence).toLowerCase()] || ""}`}>
                               {String(result.confidence).replaceAll("_", " ")}
                             </strong>
                           </div>
@@ -1056,10 +1167,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         ) : null}
                         <div className="ws-metric">
                           <span className="ws-metric-label">Human review</span>
-                          <strong className={`ws-metric-value ${result.requires_approval || result.approval_reason ? "is-moderate" : "is-low-risk"}`}>
+                          <strong className={`ws-metric-value ${wasReviewed(result) ? "is-moderate" : "is-low-risk"}`}>
                             {result.review_action === "manual"
                               ? "Approved"
-                              : result.requires_approval || result.approval_reason
+                              : wasReviewed(result)
                                 ? "Required"
                                 : "Not required"}
                           </strong>
@@ -1092,8 +1203,8 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                             <>
                               {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
                               {recordedConfidence(result) ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
-                              <span className={`report-badge ${result.requires_approval || result.approval_reason ? "report-badge--warn" : "report-badge--ok"}`}>
-                                Human review: {result.requires_approval || result.approval_reason ? "Required" : "Not required"}
+                              <span className={`report-badge ${wasReviewed(result) ? "report-badge--warn" : "report-badge--ok"}`}>
+                                Human review: {wasReviewed(result) ? "Required" : "Not required"}
                               </span>
                               {result.review_action ? <span className="report-badge report-badge--ok">Review: {String(result.review_action).replaceAll('_', ' ')}</span> : null}
                             </>
@@ -1351,7 +1462,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         ? backendMessage
                         : backendStatus === "checking"
                           ? "Checking the local backend..."
-                          : "Start the backend to analyze scenarios."}
+                          : backendStatus === "degraded"
+                            ? backendMessage
+                            : "Start the backend to analyze scenarios."}
                     </div>
                   </div>
                   </motion.div>
@@ -1480,16 +1593,19 @@ function UserWorkspace({ token, currentUser, onLogout }) {
               );
             })()}
 
+            {openingRunId && <p className="history-message" role="status">Opening {openingRunId}…</p>}
             {historyStatus === "ready" && historyError && (
               <p className="history-message history-message--error" role="alert">{historyError}</p>
             )}
             {historyStatus === "loading" ? (
               <p className="history-message">Loading previous analyses…</p>
             ) : historyStatus === "error" ? (
-              <p className="history-message history-message--error">{historyError}</p>
+              <LoadError message={historyError} onRetry={() => loadHistory(historyQuery)} />
             ) : history.length === 0 ? (
               <p className="history-message">
-                No analyses yet. Run a scenario to create the first one.
+                {historyQuery.trim()
+                  ? "No analyses match this search. Clear it and press Search to see all."
+                  : "No analyses yet. Run a scenario to create the first one."}
               </p>
             ) : (
               <div className="history-list">
@@ -1512,15 +1628,13 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       {shorten(run.scenario, 160)}
                     </span>
                     <span className="history-recommendation">
-                      {shorten(run.recommendation, 140)}
+                      {isPublished(run) ? shorten(run.recommendation, 140) : withheldNotice(run.status).title}
                     </span>
                     <span className="history-meta">
                       <span>{run.agent_count} agents</span>
-                      {RUN_STATUS[run.status] ? (
-                        <span className={`agent-state agent-state--${RUN_STATUS[run.status].tone}`}>
-                          {RUN_STATUS[run.status].label}
-                        </span>
-                      ) : null}
+                      <span className={`agent-state agent-state--${statusMeta(run.status).tone}`}>
+                        {statusMeta(run.status).label}
+                      </span>
                       <span>{run.model}</span>
                       {run.duration_ms ? (
                         <span>{(run.duration_ms / 1000).toFixed(1)}s</span>
@@ -1538,6 +1652,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 ))}
               </div>
             )}
+            <ExecutionHistory token={token} />
           </motion.section>
         )}
 
@@ -1546,6 +1661,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
             onExplain={openDecision}
             token={token}
             isAnalyzing={isAnalyzing}
+            requestId={monitorId}
             onOpenRun={(runId) => {
               void openHistoryRun(runId);
             }}
@@ -1558,13 +1674,15 @@ function UserWorkspace({ token, currentUser, onLogout }) {
 
         {activePage === "quality" && (
           <motion.div key="quality-page" {...briefMotion}>
-            <QualityDashboard
-              data={quality}
-              status={qualityStatus}
-              error={qualityError}
-              onRefresh={() => loadQuality()}
-              onOpenHistory={() => setActivePage("history")}
-            />
+            <Suspense fallback={<p className="page-fallback" role="status">Loading…</p>}>
+              <QualityDashboard
+                data={quality}
+                status={qualityStatus}
+                error={qualityError}
+                onRefresh={() => loadQuality()}
+                onOpenHistory={() => setActivePage("history")}
+              />
+            </Suspense>
           </motion.div>
         )}
 
@@ -1604,18 +1722,21 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
   const list = agents.length === 5 ? agents : fallbackAgents;
   const active = list.find((agent) => agent.id === selected) || list[0];
   const detail = AGENT_DETAILS[active.id] || {};
+  // Agent outputs belong to the recommendation, so they wait for publication too.
+  const withheld = result && !isPublished(result) ? withheldNotice(result.status) : null;
+  const shownResult = withheld ? null : result;
   const latestAgentOutput =
-    result?.agents?.find((agent) => agent.id === active.id) || null;
+    shownResult?.agents?.find((agent) => agent.id === active.id) || null;
   const isManualRecommendation = result?.review_action === "manual";
   const maxWords = Math.max(
-    ...(result?.agents || []).map((agent) => wordCount(agent.analysis)),
+    ...(shownResult?.agents || []).map((agent) => wordCount(agent.analysis)),
     1,
   );
-  const totalWords = (result?.agents || []).reduce(
+  const totalWords = (shownResult?.agents || []).reduce(
     (sum, agent) => sum + wordCount(agent.analysis),
     0,
   );
-  const chartItems = (result?.agents || []).map((agent, index) => {
+  const chartItems = (shownResult?.agents || []).map((agent, index) => {
     const meta = AGENT_DETAILS[agent.id] || {};
     return {
       label: meta.label || `A${index + 1}`,
@@ -1652,11 +1773,13 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
         </div>
         <div className="intro-side-card">
           <span className="step-label">LATEST RUN</span>
-          <strong>{isManualRecommendation ? "Manual recommendation" : result?.run_id ? "Run loaded" : "No run yet"}</strong>
+          <strong>{isManualRecommendation ? "Manual recommendation" : withheld ? withheld.title : result?.run_id ? "Run loaded" : "No run yet"}</strong>
           <p>
             {isManualRecommendation
               ? "This run was published as a manual recommendation by an administrator. AI agent outputs are not shown."
-              : result?.run_id
+              : withheld
+                ? "Agent outputs are shown once the recommendation is published."
+                : result?.run_id
                 ? `${totalWords} total words across 5 agents. Select any role to inspect its output and contribution.`
                 : "Run a scenario in Workspace to see per-agent outputs and charts here."}
           </p>
@@ -1672,9 +1795,9 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
         <div className="agents-list" aria-label="Agents">
           {list.map((agent, index) => {
             const meta = AGENT_DETAILS[agent.id] || {};
-            const output = result?.agents?.find((item) => item.id === agent.id);
+            const output = shownResult?.agents?.find((item) => item.id === agent.id);
             const words = output ? wordCount(output.analysis) : 0;
-            const reported = result?.agent_statuses?.find((item) => item.id === agent.id);
+            const reported = shownResult?.agent_statuses?.find((item) => item.id === agent.id);
             const state = reported ? normalizeAgentStatus(reported.status) : null;
             const sharePct = output ? Math.max((words / maxWords) * 100, 6) : 0;
             return (
@@ -1793,6 +1916,8 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
               <p className="agent-latest-empty">
                 Manual recommendation: this result was published by an administrator, so AI agent outputs are not shown.
               </p>
+            ) : withheld ? (
+              <p className="agent-latest-empty">Withheld until the recommendation is published.</p>
             ) : (
               <p className="agent-latest-empty">
                 No run output yet. Submit a scenario in Workspace to see this agent's real output here.
@@ -1813,7 +1938,9 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             ) : isManualRecommendation ? (
               <p className="agent-latest-empty">Manual recommendation - no AI agent output chart.</p>
             ) : (
-              <p className="agent-latest-empty">Run a scenario to generate chart data.</p>
+              <p className="agent-latest-empty">
+                {withheld ? "Available once the recommendation is published." : "Run a scenario to generate chart data."}
+              </p>
             )}
           </div>
         </article>

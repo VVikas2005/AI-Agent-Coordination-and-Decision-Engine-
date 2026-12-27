@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { apiRequest } from "./api";
-import { REVIEW_STATUS } from "./decisionData";
+import { REVIEW_STATUS, statusMeta } from "./decisionData";
 import DecisionView from "./DecisionView";
+import LoadError from "./LoadError";
 
 export default function DecisionsPage({ token, initialRunId }) {
   const [runs, setRuns] = useState(null);
@@ -45,7 +46,7 @@ export default function DecisionsPage({ token, initialRunId }) {
         </div>
         <button type="button" className="dash-btn" onClick={() => setVersion((v) => v + 1)}>Refresh</button>
       </header>
-      {error && <p className="dash-note dash-note--error" role="alert">Could not load decisions: {error}</p>}
+      {error && <LoadError message={`Could not load decisions: ${error}`} onRetry={() => setVersion((v) => v + 1)} />}
       {!runs && !error && <p className="dash-card" role="status">Loading decisions…</p>}
       {runs?.length === 0 && <p className="dash-card">No decisions yet. Run a scenario in Workspace.</p>}
       {runs?.length > 0 && (
@@ -69,7 +70,7 @@ export default function DecisionsPage({ token, initialRunId }) {
                   onClick={() => setSelected(run.run_id)}>
                   <span>{run.scenario}</span>
                   <small>
-                    {REVIEW_STATUS[run.status]?.label || run.status}, {new Date(run.created_at).toLocaleDateString()}
+                    {statusMeta(run.status).label}, {new Date(run.created_at).toLocaleDateString()}
                   </small>
                 </button>
               ))}
@@ -78,9 +79,9 @@ export default function DecisionsPage({ token, initialRunId }) {
           <div>
             {loading && <p className="dash-card" role="status">Loading decision…</p>}
             {!loading && detail.error && (
-              <p className="dash-note dash-note--error" role="alert">Could not load this decision: {detail.error}</p>
+              <LoadError message={`Could not load this decision: ${detail.error}`} onRetry={() => setVersion((v) => v + 1)} />
             )}
-            {!loading && detail.run && <DecisionView run={detail.run} />}
+            {!loading && detail.run && <DecisionView run={detail.run} runs={runs} token={token} onChanged={() => setVersion((v) => v + 1)} />}
           </div>
         </div>
       )}

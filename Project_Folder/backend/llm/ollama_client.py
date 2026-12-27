@@ -24,6 +24,13 @@ class OllamaOutputLimitError(OllamaResponseError):
     pass
 
 
+# Local Ollama often serves a single model slot (-np 1). When concurrent requests
+# queue inside Ollama behind a proxy/tunnel with a fixed read timeout (e.g. 120s),
+# each queued call can exceed that timeout. Serializing generations in-process
+# avoids building that hidden queue and keeps each HTTP call within the limit.
+_generation_lock = asyncio.Lock()
+
+
 class OllamaClient:
     def __init__(self) -> None:
         configured_url = (os.getenv("OLLAMA_BASE_URL") or "").strip()
@@ -151,7 +158,7 @@ class OllamaClient:
                         continue
                     raise
                 except OllamaHTTPError as error:
-                    if attempt == 0 and error.status_code in {429, 502, 503, 504}:
+                    if attempt == 0 and error.status_code in {429, 502, 503, 504, 524}:
                         await asyncio.sleep(0.5)
                         continue
                     if candidate_index < len(candidate_models) - 1:
@@ -183,20 +190,22 @@ class OllamaClient:
             raise OllamaUnavailable(issue)
         try:
             # Stream so long generations keep the HTTP connection alive (important
-            # when Ollama is reached through proxies/tunnels with idle timeouts).
+            # when Ollama is reached through proxies/tunnels with idle timeouts),
+            # and serialize generations so requests do not pile up in Ollama's queue.
             chunks = []
             selected_model = model or self._model
-            async for chunk in selected_model.astream(
-                [
-                    ("system", system_prompt),
-                    ("human", user_prompt),
-                ],
-                options={
-                    "temperature": temperature if temperature is not None else self.temperature,
-                    "num_predict": num_predict,
-                },
-            ):
-                chunks.append(chunk)
+            async with _generation_lock:
+                async for chunk in selected_model.astream(
+                    [
+                        ("system", system_prompt),
+                        ("human", user_prompt),
+                    ],
+                    options={
+                        "temperature": temperature if temperature is not None else self.temperature,
+                        "num_predict": num_predict,
+                    },
+                ):
+                    chunks.append(chunk)
         except ResponseError as error:
             raise OllamaHTTPError(error.status_code) from error
         except (httpx.HTTPError, TimeoutError, OSError) as error:

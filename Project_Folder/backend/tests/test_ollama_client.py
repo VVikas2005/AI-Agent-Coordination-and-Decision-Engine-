@@ -179,6 +179,63 @@ def test_rate_limit_and_service_errors_retry_once(client_and_model) -> None:
     assert result == "retry succeeded"
 
 
+def test_524_proxy_timeout_retries_once(client_and_model) -> None:
+    client, model = client_and_model
+    call_count = 0
+
+    async def _boom(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            raise ResponseError("origin response timeout", status_code=524)
+            yield
+        yield SimpleNamespace(
+            content="retry succeeded",
+            response_metadata={"done_reason": "stop"},
+        )
+
+    model.astream.side_effect = _boom
+
+    result = asyncio.run(
+        client.chat(
+            system_prompt="system",
+            user_prompt="scenario",
+            num_predict=250,
+        )
+    )
+
+    assert result == "retry succeeded"
+    assert call_count == 2
+
+
+def test_concurrent_chat_calls_do_not_overlap(client_and_model) -> None:
+    client, model = client_and_model
+    active = 0
+    max_active = 0
+
+    async def _slow_stream(*args, **kwargs):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        await asyncio.sleep(0.05)
+        active -= 1
+        yield SimpleNamespace(
+            content="ok",
+            response_metadata={"done_reason": "stop"},
+        )
+
+    model.astream.side_effect = _slow_stream
+
+    async def _run():
+        return await asyncio.gather(
+            client.chat(system_prompt="system", user_prompt="a", num_predict=100),
+            client.chat(system_prompt="system", user_prompt="b", num_predict=100),
+        )
+
+    assert asyncio.run(_run()) == ["ok", "ok"]
+    assert max_active == 1
+
+
 def test_role_specific_models_are_configurable(monkeypatch) -> None:
     monkeypatch.setenv("OLLAMA_MODEL", "fallback-model")
     monkeypatch.delenv("RESEARCH_MODEL", raising=False)

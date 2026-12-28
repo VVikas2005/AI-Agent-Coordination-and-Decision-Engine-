@@ -5,11 +5,16 @@ $LogDir = Join-Path $Project "logs"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
-# Load saved authentication token
+# Load or create a secure authentication token for the private gateway.
 $env:OLLAMA_API_KEY = [Environment]::GetEnvironmentVariable("OLLAMA_API_KEY", "User")
 
 if (-not $env:OLLAMA_API_KEY) {
-    throw "OLLAMA_API_KEY is missing from Windows user environment."
+    $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+    $bytes = New-Object byte[] 32
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $env:OLLAMA_API_KEY = [Convert]::ToBase64String($bytes).Replace("+", "-").Replace("/", "_").TrimEnd("=")
+    [Environment]::SetEnvironmentVariable("OLLAMA_API_KEY", $env:OLLAMA_API_KEY, "User")
 }
 
 # Start Ollama if it is not already running

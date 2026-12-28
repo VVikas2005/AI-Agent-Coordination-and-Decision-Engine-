@@ -331,8 +331,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [scenario, setScenario] = useState("");
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
-  const [showAllAgents, setShowAllAgents] = useState(false);
-  const [selectedAgentOutput, setSelectedAgentOutput] = useState("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
   const [isEnhancing, setIsEnhancing] = useState(false);
@@ -395,8 +393,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       const run = await apiRequest(`/api/runs/${runId}`, token);
       setResult(run);
       setSelectedRunId(runId);
-      setShowAllAgents(true);
-      setSelectedAgentOutput(run.agents?.[0]?.id || "");
       setFeedbackNote(run.feedback?.note || "");
       setFeedbackMessage("");
       setError("");
@@ -582,8 +578,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     setError("");
     setEnhancementNote("");
     setResult(null);
-    setShowAllAgents(false);
-    setSelectedAgentOutput("");
     setSelectedRunId(null);
     setIsAnalyzing(true);
 
@@ -598,7 +592,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       });
       setResult(response);
       setSelectedRunId(response.run_id || null);
-      setSelectedAgentOutput(response.agents?.[0]?.id || "");
       setFeedbackNote("");
       setFeedbackMessage("");
       await loadHistory(historyQuery);
@@ -1180,82 +1173,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                           {feedbackMessage ? <span className="feedback-message">{feedbackMessage}</span> : null}
                         </div>
                       </div>
-                    )}
-                    {result.agents.length > 0 && (
-                      <>
-                        <button
-                          className="agent-output-toggle"
-                          type="button"
-                          aria-expanded={showAllAgents}
-                          aria-controls="agent-output-details"
-                          onClick={() =>
-                            setShowAllAgents((isVisible) => !isVisible)
-                          }
-                        >
-                          <span>
-                            {showAllAgents
-                              ? "Hide agent outputs"
-                              : "Show outputs from all 5 agents"}
-                          </span>
-                          <span aria-hidden="true">
-                            {showAllAgents ? "-" : "+"}
-                          </span>
-                        </button>
-                        <div
-                          className="agent-output-details"
-                          id="agent-output-details"
-                          hidden={!showAllAgents}
-                        >
-                          <div className="agent-results-heading">
-                            <h3>All agent outputs</h3>
-                            <span>{result.agents.length} agents</span>
-                          </div>
-                          <div className="agent-tabs" role="tablist" aria-label="Agent outputs">
-                            {result.agents.map((agent, index) => {
-                              const activeId =
-                                selectedAgentOutput || result.agents[0]?.id;
-                              return (
-                                <button
-                                  key={agent.id}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={activeId === agent.id}
-                                  className={`agent-tab${activeId === agent.id ? " is-active" : ""}`}
-                                  onClick={() => setSelectedAgentOutput(agent.id)}
-                                >
-                                  <span className="agent-tab-step">0{index + 1}</span>
-                                  <span className="agent-tab-name">
-                                    {AGENT_DETAILS[agent.id]?.label || agent.name.replace(" Agent", "")}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {result.agents
-                            .filter((agent) => {
-                              const activeId =
-                                selectedAgentOutput || result.agents[0]?.id;
-                              return agent.id === activeId;
-                            })
-                            .map((agent) => {
-                              const index = result.agents.findIndex(
-                                (a) => a.id === agent.id,
-                              );
-                              return (
-                                <article className="agent-result agent-result--detail" key={agent.id}>
-                                  <div className="agent-result-title">
-                                    <span className="agent-number">0{index + 1}</span>
-                                    <div>
-                                      <h4>{agent.name}</h4>
-                                      <p>{agent.focus}</p>
-                                    </div>
-                                  </div>
-                                  <p className="agent-analysis">{cleanText(agent.analysis)}</p>
-                                </article>
-                              );
-                            })}
-                        </div>
-                      </>
                     )}
                   </div>
                   </motion.div>

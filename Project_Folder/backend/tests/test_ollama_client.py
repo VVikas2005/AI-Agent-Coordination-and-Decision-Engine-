@@ -134,7 +134,7 @@ def test_output_limit_metadata_triggers_one_larger_retry(client_and_model) -> No
     assert result == "complete"
     assert model.astream.call_count == 2
     assert model.astream.call_args_list[0].kwargs["options"]["num_predict"] == 250
-    assert model.astream.call_args_list[1].kwargs["options"]["num_predict"] == 500
+    assert model.astream.call_args_list[1].kwargs["options"]["num_predict"] == 350
 
 
 def test_output_limit_with_complete_json_is_accepted_without_retry(client_and_model) -> None:

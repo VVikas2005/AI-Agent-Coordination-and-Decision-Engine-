@@ -1,11 +1,12 @@
 import os
+import json
 import asyncio
 
 import httpx
 from langchain_ollama import ChatOllama
 from ollama import ResponseError
 
-from backend.workflow.json_utils import extract_json_object
+from backend.workflow.json_utils import close_truncated_json_object, extract_json_object
 
 
 class OllamaUnavailable(RuntimeError):
@@ -156,7 +157,15 @@ class OllamaClient:
                     return response
                 except OllamaOutputLimitError:
                     if attempt == 0:
-                        num_predict *= 2
+                        # Bounded bump only: doubling num_predict created
+                        # 1300-1800 token generations (>2-3 min on local CPU).
+                        num_predict = min(num_predict + 100, 1600)
+                        user_prompt = (
+                            user_prompt
+                            + "\n\nPREVIOUS REPLY WAS CUT OFF. Return ONLY compact valid JSON: "
+                            "short phrases (max 8 words per string), 1-2 items per list, "
+                            "and close every bracket. No markdown or extra prose."
+                        )
                         continue
                     raise
                 except OllamaHTTPError as error:
@@ -227,11 +236,14 @@ class OllamaClient:
 
         if isinstance(metadata, dict) and metadata.get("done_reason") == "length":
             # Small models often emit a complete JSON object and then keep adding
-            # prose until num_predict. Reuse that JSON instead of regenerating.
-            if extract_json_object(content) is None:
+            # prose until num_predict, or lose only the final closing brackets.
+            # Reuse/salvage that JSON locally instead of regenerating on CPU.
+            parsed = extract_json_object(content) or close_truncated_json_object(content)
+            if parsed is None:
                 raise OllamaOutputLimitError(
                     "Ollama reached its output limit before completing the response."
                 )
+            return json.dumps(parsed, ensure_ascii=False)
         if not content:
             raise OllamaResponseError(
                 "Ollama returned an empty or invalid message."

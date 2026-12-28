@@ -209,7 +209,7 @@ def test_research_normalization_preserves_universal_evidence_schema() -> None:
     assert len(research["missing_information"]) >= 1
 
 
-def test_ollama_retries_once_with_a_larger_output_limit() -> None:
+def test_ollama_retries_once_with_a_bounded_output_limit() -> None:
     client = OllamaClient()
     with patch.object(
         client,
@@ -223,7 +223,22 @@ def test_ollama_retries_once_with_a_larger_output_limit() -> None:
         response = asyncio.run(client.chat(system_prompt="system", user_prompt="scenario", num_predict=350))
     assert response == "Completed recommendation."
     assert chat.await_count == 2
-    assert chat.await_args_list[1].kwargs["num_predict"] == 700
+    assert chat.await_args_list[0].kwargs["num_predict"] == 350
+    assert chat.await_args_list[1].kwargs["num_predict"] == 450
+
+
+def test_truncated_json_is_salvaged_locally_without_regeneration() -> None:
+    from backend.workflow.json_utils import close_truncated_json_object
+
+    cut = (
+        '{"objective":"Keep supply running","explicit_facts":["Supplier is 12 days late"],'
+        '"options":[{"name":"Expedite from alternate supplier","risks":[{"risk":"Higher cost"'
+    )
+    salvaged = close_truncated_json_object(cut)
+    assert salvaged is not None
+    assert salvaged["objective"] == "Keep supply running"
+    assert salvaged["explicit_facts"] == ["Supplier is 12 days late"]
+    assert close_truncated_json_object("not json at all") is None
 
 
 def test_call_json_output_limit_is_bounded_and_not_reported_as_unavailable() -> None:

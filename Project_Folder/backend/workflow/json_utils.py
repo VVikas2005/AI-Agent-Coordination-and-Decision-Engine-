@@ -74,6 +74,64 @@ def extract_json_object(text: str) -> dict[str, Any] | None:
     return None
 
 
+def close_truncated_json_object(text: str) -> dict[str, Any] | None:
+    """Salvage complete key-value pairs from JSON cut off by an output limit.
+
+    Never invents values: only closes strings/containers after trimming back to a
+    boundary where a value (or comma) had already been completed. Returns None
+    when fewer than 2 complete fields can be recovered.
+    """
+    cleaned = _strip_code_fences(text or "")
+    start = cleaned.find("{")
+    if start == -1:
+        return None
+    fragment = cleaned[start:]
+
+    snapshots: list[tuple[int, tuple[str, ...]]] = [(0, ())]
+    in_string = False
+    escape = False
+    stack: list[str] = []
+
+    for idx, ch in enumerate(fragment):
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "{[":
+            stack.append(ch)
+            if ch == "{":
+                snapshots.append((idx + 1, tuple(stack)))
+        elif ch in "}]":
+            if stack and (stack[-1] == "{") == (ch == "}"):
+                stack.pop()
+                snapshots.append((idx + 1, tuple(stack)))
+        elif ch == ",":
+            # Cutting right before a comma drops any half-written pair after it.
+            snapshots.append((idx, tuple(stack)))
+
+    closers_for = {"{": "}", "[": "]"}
+    seen: set[str] = set()
+    # Prefer keeping as much completed content as possible (latest first).
+    for cut, open_stack in reversed(snapshots[-60:]):
+        candidate = fragment[:cut] + "".join(closers_for[c] for c in reversed(open_stack))
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            value = json.loads(candidate)
+        except Exception:
+            continue
+        if isinstance(value, dict) and len(value) >= 2:
+            return value
+    return None
+
+
 def as_list(value: Any, limit: int | None = None) -> list[str]:
     items: list[str] = []
     if isinstance(value, list):

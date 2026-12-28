@@ -158,16 +158,6 @@ export const NAV_ICONS = {
   quality: "shield",
 };
 
-export const TEMPLATE_ICONS = {
-  free_text: "text",
-  supplier_delay: "truck",
-  budget_overrun: "chart",
-  incident_response: "alert",
-  hiring_decision: "users",
-  product_launch: "rocket",
-  customer_escalation: "chat",
-};
-
 export const AGENT_STEPS = [
   {
     id: "planning",

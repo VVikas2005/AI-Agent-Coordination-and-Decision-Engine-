@@ -407,21 +407,7 @@
   text-transform: uppercase;
 }
 
-/* ---------- Scenario Studio: templates & editor ---------- */
-
-.ws-shell .template-picker {
-  margin-bottom: 18px;
-}
-
-.ws-shell .template-picker-label {
-  margin-bottom: 10px;
-  color: var(--ws-sage);
-  font-family: var(--ws-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
+/* ---------- Scenario Studio: editor & shared filter chips ---------- */
 
 .ws-shell .template-chips {
   gap: 8px;
@@ -644,72 +630,6 @@
 .ws-shell .submit-button:has(.button-spinner) .button-spinner {
   border-color: rgba(163, 181, 170, 0.25);
   border-top-color: var(--ws-mint);
-}
-
-/* Guided template fields (shared component, dark overrides) */
-
-.ws-shell .template-fields {
-  padding: 16px;
-  border: 1px solid var(--ws-border);
-  border-radius: 10px;
-  background: rgba(27, 50, 38, 0.62);
-}
-
-.ws-shell .template-fields-head h3 {
-  color: var(--ws-text);
-  font-family: var(--ws-display);
-  font-size: 17px;
-}
-
-.ws-shell .template-fields-hint,
-.ws-shell .template-build-note {
-  color: var(--ws-sage);
-}
-
-.ws-shell .template-field-label {
-  color: var(--ws-text);
-}
-
-.ws-shell .template-field-label em {
-  color: var(--ws-sage);
-}
-
-.ws-shell .template-field.is-required .template-field-label em {
-  color: var(--ws-gold);
-}
-
-.ws-shell .template-field input {
-  border-color: var(--ws-border);
-  color: var(--ws-text);
-  background: rgba(11, 25, 19, 0.7);
-  font-size: 12px;
-}
-
-.ws-shell .template-field input::placeholder {
-  color: rgba(163, 181, 170, 0.55);
-}
-
-.ws-shell .template-field input:focus {
-  border-color: var(--ws-mint);
-  box-shadow: 0 0 0 3px rgba(166, 220, 192, 0.1);
-}
-
-.ws-shell .template-field input:disabled {
-  color: var(--ws-sage);
-  background: rgba(11, 25, 19, 0.45);
-}
-
-.ws-shell .template-build-btn {
-  border: 1px solid rgba(166, 220, 192, 0.35);
-  border-radius: 7px;
-  color: #082017;
-  background: linear-gradient(180deg, #b5e9cf, #86c8a8);
-  font-size: 11.5px;
-  font-weight: 650;
-}
-
-.ws-shell .template-build-btn:hover:not(:disabled) {
-  background: linear-gradient(180deg, #c7f2dc, #9ad9b9);
 }
 
 /* ---------- Decision Engine Core & Five-agent Pipeline ---------- */
@@ -1291,7 +1211,6 @@
 .ws-shell .feedback-head h3,
 .ws-shell .evidence-head h3,
 .ws-shell .brief-export-head h3,
-.ws-shell .template-fields-head h3,
 .ws-shell .report-head h3 {
   color: var(--ws-text);
   font-family: var(--ws-display);

@@ -9,15 +9,12 @@ import EvidencePanel from "./EvidencePanel";
 import ReportDetails from "./ReportDetails";
 import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
-import TemplateFields from "./ScenarioTemplates";
-import { SCENARIO_TEMPLATES } from "./templateCatalog";
 import {
   AgentPipeline,
   BriefSkeleton,
   DecisionEngineCore,
   Icon,
   NAV_ICONS,
-  TEMPLATE_ICONS,
   cleanInlineText,
   getDecisionSummary,
   getExecutiveSections,
@@ -332,8 +329,6 @@ function App() {
 function UserWorkspace({ token, currentUser, onLogout }) {
   const [activePage, setActivePage] = useState("workspace");
   const [scenario, setScenario] = useState("");
-  const [templateId, setTemplateId] = useState("");
-  const [templateValues, setTemplateValues] = useState({});
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
   const [showAllAgents, setShowAllAgents] = useState(false);
@@ -434,27 +429,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     } finally {
       setFeedbackBusy(false);
     }
-  }
-
-  const selectedTemplate =
-    SCENARIO_TEMPLATES.find((template) => template.id === templateId) || null;
-
-  function chooseTemplate(id) {
-    setTemplateId(id);
-    setTemplateValues({});
-    setScenario("");
-    setResult(null);
-    setSelectedRunId(null);
-    setError("");
-    setEnhancementNote("");
-  }
-
-  function buildFromTemplate(text) {
-    setScenario(text);
-    setResult(null);
-    setSelectedRunId(null);
-    setError("");
-    setEnhancementNote("");
   }
 
   useEffect(() => {
@@ -772,49 +746,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 </p>
 
                 <form onSubmit={handleSubmit}>
-                  <div className="template-picker">
-                    <span className="template-picker-label">
-                      SCENARIO TEMPLATES
-                    </span>
-                    <div className="template-chips">
-                      <button
-                        type="button"
-                        className={`template-chip${!templateId ? " is-active" : ""}`}
-                        onClick={() => chooseTemplate("")}
-                        disabled={isAnalyzing}
-                      >
-                        <Icon name={TEMPLATE_ICONS.free_text} size={13} />
-                        <span>Free text</span>
-                      </button>
-                      {SCENARIO_TEMPLATES.map((template) => (
-                        <button
-                          key={template.id}
-                          type="button"
-                          className={`template-chip${
-                            templateId === template.id ? " is-active" : ""
-                          }`}
-                          onClick={() => chooseTemplate(template.id)}
-                          disabled={isAnalyzing}
-                          title={template.hint}
-                        >
-                          <Icon name={TEMPLATE_ICONS[template.id] || "text"} size={13} />
-                          <span>{template.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {selectedTemplate && (
-                    <TemplateFields
-                      key={selectedTemplate.id}
-                      template={selectedTemplate}
-                      values={templateValues}
-                      onChange={setTemplateValues}
-                      onBuild={buildFromTemplate}
-                      disabled={isAnalyzing || isEnhancing}
-                    />
-                  )}
-
                   <div className="ws-editor">
                     <div className="ws-editor-bar">
                       <label className="field-label" htmlFor="scenario">
@@ -868,9 +799,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       <span className={scenario.trim().length > 0 && scenario.trim().length < 3 ? "ws-validation-hint" : undefined}>
                         {scenario.trim().length > 0 && scenario.trim().length < 3
                           ? "Enter at least 3 characters to analyze this scenario."
-                          : selectedTemplate
-                            ? "Built from your template answers — edit freely."
-                            : "Be specific. The agents will flag missing information."}
+                          : "Be specific. The agents will flag missing information."}
                       </span>
                       <span
                         className={`char-counter${scenario.length > 3600 ? " is-near-limit" : ""}`}

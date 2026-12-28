@@ -137,6 +137,25 @@ def test_output_limit_metadata_triggers_one_larger_retry(client_and_model) -> No
     assert model.astream.call_args_list[1].kwargs["options"]["num_predict"] == 500
 
 
+def test_output_limit_with_complete_json_is_accepted_without_retry(client_and_model) -> None:
+    client, model = client_and_model
+    model.astream.return_value = _async_chunks(
+        [
+            SimpleNamespace(
+                content='{"objective": "Test", "facts": [1]}\nExtra trailing prose.',
+                response_metadata={"done_reason": "length"},
+            )
+        ]
+    )
+
+    result = asyncio.run(
+        client.chat(system_prompt="system", user_prompt="scenario", num_predict=250)
+    )
+
+    assert '"objective": "Test"' in result
+    assert model.astream.call_count == 1
+
+
 def test_empty_langchain_response_is_rejected(client_and_model) -> None:
     client, model = client_and_model
     model.astream.return_value = _async_chunks(

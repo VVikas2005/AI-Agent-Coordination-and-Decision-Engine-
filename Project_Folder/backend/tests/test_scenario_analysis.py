@@ -10,6 +10,7 @@ from backend.llm.ollama_client import OllamaClient, OllamaOutputLimitError
 from backend.workflow.context import build_scenario_understanding
 from backend.workflow.json_utils import extract_json_object
 from backend.workflow.scenario_analysis import (
+    _call_json,
     _missing_information_requires_review,
     _normalize_decision,
     _normalize_research,
@@ -223,6 +224,23 @@ def test_ollama_retries_once_with_a_larger_output_limit() -> None:
     assert response == "Completed recommendation."
     assert chat.await_count == 2
     assert chat.await_args_list[1].kwargs["num_predict"] == 700
+
+
+def test_call_json_output_limit_is_bounded_and_not_reported_as_unavailable() -> None:
+    class AlwaysTruncatedClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def chat(self, *, system_prompt: str, user_prompt: str, num_predict: int) -> str:
+            self.calls += 1
+            raise OllamaOutputLimitError("output limit reached")
+
+    client = AlwaysTruncatedClient()
+    with pytest.raises(ValueError):
+        asyncio.run(
+            _call_json(AGENT_ROLES[0], "A supplier is late.", {"understanding": {}}, "", client)
+        )
+    assert client.calls == 2
 
 
 def test_json_extracts_object_from_wrapped_text() -> None:

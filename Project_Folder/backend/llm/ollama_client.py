@@ -5,6 +5,8 @@ import httpx
 from langchain_ollama import ChatOllama
 from ollama import ResponseError
 
+from backend.workflow.json_utils import extract_json_object
+
 
 class OllamaUnavailable(RuntimeError):
     pass
@@ -215,10 +217,6 @@ class OllamaClient:
 
         response = chunks[-1] if chunks else None
         metadata = getattr(response, "response_metadata", None) if response else None
-        if isinstance(metadata, dict) and metadata.get("done_reason") == "length":
-            raise OllamaOutputLimitError(
-                "Ollama reached its output limit before completing the response."
-            )
 
         content_parts = []
         for chunk in chunks:
@@ -226,6 +224,14 @@ class OllamaClient:
             if isinstance(part, str):
                 content_parts.append(part)
         content = "".join(content_parts).strip()
+
+        if isinstance(metadata, dict) and metadata.get("done_reason") == "length":
+            # Small models often emit a complete JSON object and then keep adding
+            # prose until num_predict. Reuse that JSON instead of regenerating.
+            if extract_json_object(content) is None:
+                raise OllamaOutputLimitError(
+                    "Ollama reached its output limit before completing the response."
+                )
         if not content:
             raise OllamaResponseError(
                 "Ollama returned an empty or invalid message."

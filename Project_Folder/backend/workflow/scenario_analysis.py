@@ -1539,16 +1539,31 @@ async def _call_json(role: AgentRole, scenario: str, context: dict[str, Any], me
     num_predict = 1400 if role.id == "response" else (900 if role.id in {"analysis", "research"} else 650)
     try:
         raw = await client.chat(system_prompt=role.system_prompt, user_prompt=user_prompt, num_predict=num_predict)
-    except OllamaOutputLimitError:
+    except OllamaOutputLimitError as error:
+        # client.chat already retried with a larger num_predict; do not stack
+        # another doubling loop here (caused multi-minute CPU retry chains).
         compact = user_prompt + "\n\nBe very brief. Return compact JSON only."
-        raw = await client.chat(system_prompt=role.system_prompt, user_prompt=compact, num_predict=num_predict * 2)
+        try:
+            raw = await client.chat(system_prompt=role.system_prompt, user_prompt=compact, num_predict=num_predict)
+        except OllamaOutputLimitError as compact_error:
+            raise ValueError(
+                f"{role.name} output stayed truncated after a compact retry."
+            ) from compact_error
     parsed = extract_json_object(raw)
     if parsed is None:
         repair_prompt = user_prompt + "\n\nYour previous response was not valid JSON. Return ONLY valid JSON matching the required keys. Keep it compact."
         try:
             raw2 = await client.chat(system_prompt=role.system_prompt, user_prompt=repair_prompt, num_predict=num_predict)
-        except OllamaOutputLimitError:
-            raw2 = await client.chat(system_prompt=role.system_prompt, user_prompt=repair_prompt + "\nVery compact JSON only.", num_predict=num_predict * 2)
+        except OllamaOutputLimitError as repair_error:
+            if role.id == "response":
+                logger.warning(
+                    "Response agent hit output limit during JSON repair; using upstream fallback context: scenario_id=%s",
+                    (context.get("understanding") or {}).get("scenario_id", ""),
+                )
+                return {"_raw_text": _clean_markdown(raw)}
+            raise ValueError(
+                f"{role.name} output stayed truncated during JSON repair."
+            ) from repair_error
         parsed = extract_json_object(raw2)
         if parsed is None:
             if role.id == "response":

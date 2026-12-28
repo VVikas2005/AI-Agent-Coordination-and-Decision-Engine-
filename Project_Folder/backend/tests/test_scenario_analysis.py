@@ -240,7 +240,7 @@ def test_call_json_output_limit_is_bounded_and_not_reported_as_unavailable() -> 
         asyncio.run(
             _call_json(AGENT_ROLES[0], "A supplier is late.", {"understanding": {}}, "", client)
         )
-    assert client.calls == 2
+    assert client.calls == 1
 
 
 def test_json_extracts_object_from_wrapped_text() -> None:

@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import os
 import time
 from datetime import datetime, timezone
 
@@ -37,6 +39,41 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 ollama_client = OllamaClient()
+
+# Local-CPU Ollama runs can exceed Render's HTTP proxy timeout (~300s). Runs that
+# do not finish within a synchronous budget keep running in-process, persist to
+# scenario_reviews / scenario_runs on completion, and are polled by review id.
+_IN_FLIGHT: dict[str, dict] = {}
+_IN_FLIGHT_BY_REQUEST: dict[tuple[str, str], str] = {}
+
+
+def _sync_budget_seconds() -> float:
+    try:
+        value = float(os.getenv("SCENARIO_SYNC_BUDGET_SECONDS", "120"))
+    except ValueError:
+        value = 120.0
+    return max(1.0, min(240.0, value))
+
+
+def _running_submission(
+    review_oid: ObjectId,
+    scenario: str,
+    run_id: str,
+) -> ScenarioSubmissionResponse:
+    return ScenarioSubmissionResponse(
+        id=str(review_oid),
+        status="running",
+        scenario=scenario,
+        model=ollama_client.model,
+        recommendation=None,
+        agents=[],
+        requires_approval=True,
+        approval_reason=(
+            "Local Ollama is still running this analysis. "
+            "The result will appear automatically once it finishes."
+        ),
+        run_id=run_id,
+    )
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
@@ -199,6 +236,14 @@ async def analyze_scenario_route(
     except StorageError as error:
         logger.warning("Exact scenario cache lookup failed: %s", error)
 
+    if request_id:
+        inflight_id = _IN_FLIGHT_BY_REQUEST.get((user["id"], request_id))
+        entry = _IN_FLIGHT.get(inflight_id) if inflight_id else None
+        if entry is not None and not entry["task"].done() and not entry.get("error"):
+            return _running_submission(
+                entry["review_oid"], request.scenario, entry["run_id"]
+            )
+
     started = time.perf_counter()
     relevant_runs: list[dict] = []
     research_tool = next(
@@ -226,21 +271,93 @@ async def analyze_scenario_route(
                 tool_result.error,
             )
 
+    review_oid = ObjectId()
+    run_id = scenario_runs.new_run_id()
+    task = asyncio.create_task(
+        _execute_and_store_analysis(
+            scenario=request.scenario,
+            request_id=request_id,
+            database=database,
+            user=user,
+            relevant_runs=relevant_runs,
+            review_oid=review_oid,
+            run_id=run_id,
+            started=started,
+        )
+    )
+    inflight_key = str(review_oid)
+    _IN_FLIGHT[inflight_key] = {
+        "task": task,
+        "review_oid": review_oid,
+        "run_id": run_id,
+        "user_id": user["id"],
+        "scenario": request.scenario,
+        "error": None,
+    }
+    if request_id:
+        _IN_FLIGHT_BY_REQUEST[(user["id"], request_id)] = inflight_key
+
+    def _cleanup(done_task: asyncio.Task) -> None:
+        current = _IN_FLIGHT.get(inflight_key)
+        if current is None or current["task"] is not done_task:
+            return
+        if done_task.cancelled():
+            _IN_FLIGHT.pop(inflight_key, None)
+            if request_id:
+                _IN_FLIGHT_BY_REQUEST.pop((user["id"], request_id), None)
+            return
+        error = done_task.exception()
+        if error is None:
+            # Persisted to MongoDB; polling reads it from scenario_reviews now.
+            _IN_FLIGHT.pop(inflight_key, None)
+            if request_id:
+                _IN_FLIGHT_BY_REQUEST.pop((user["id"], request_id), None)
+        else:
+            logger.error("Background scenario analysis failed: %s", error)
+            _IN_FLIGHT[inflight_key]["error"] = str(error)
+            if request_id:
+                _IN_FLIGHT_BY_REQUEST.pop((user["id"], request_id), None)
+
+    task.add_done_callback(_cleanup)
+
+    done, _ = await asyncio.wait({task}, timeout=_sync_budget_seconds())
+    if done:
+        review_document = task.result()
+        return _scenario_response(review_document)
+
+    logger.info(
+        "Scenario analysis continuing in background past synchronous budget: id=%s",
+        inflight_key,
+    )
+    return _running_submission(review_oid, request.scenario, run_id)
+
+
+async def _execute_and_store_analysis(
+    *,
+    scenario: str,
+    request_id: str | None,
+    database: Database,
+    user: dict[str, str],
+    relevant_runs: list[dict],
+    review_oid: ObjectId,
+    run_id: str,
+    started: float,
+) -> dict:
     try:
         analysis = await analyze_scenario(
-            request.scenario,
+            scenario,
             ollama_client,
             past_runs=relevant_runs,
         )
     except OllamaUnavailable as error:
-        analysis = build_unavailable_fallback(request.scenario, str(error))
+        analysis = build_unavailable_fallback(scenario, str(error))
     except OllamaHTTPError as error:
         analysis = build_unavailable_fallback(
-            request.scenario,
+            scenario,
             f"Ollama returned HTTP {error.status_code}.",
         )
     except OllamaResponseError as error:
-        analysis = build_unavailable_fallback(request.scenario, str(error))
+        analysis = build_unavailable_fallback(scenario, str(error))
 
     duration_ms = round((time.perf_counter() - started) * 1000)
     memory_used = [run["run_id"] for run in relevant_runs]
@@ -256,8 +373,6 @@ async def analyze_scenario_route(
         for run in relevant_runs
     ]
     review_status = "pending_review" if analysis.requires_approval else "approved"
-    review_oid = ObjectId()
-    run_id = scenario_runs.new_run_id()
     final_recommendation = (
         None if analysis.requires_approval else analysis.recommendation
     )
@@ -315,7 +430,7 @@ async def analyze_scenario_route(
             {"user_id": user["id"], "request_id": request_id},
         )
         if existing is not None:
-            return _scenario_response(existing)
+            return existing
         raise HTTPException(
             status_code=409,
             detail="Duplicate submission. Retry with a new request_id.",
@@ -359,7 +474,7 @@ async def analyze_scenario_route(
             ),
         ) from error
 
-    return _scenario_response(review_document)
+    return review_document
 
 
 @router.get(
@@ -376,9 +491,21 @@ def get_scenario_result(
     review = database["scenario_reviews"].find_one(
         {"_id": ObjectId(scenario_id), "user_id": user["id"]}
     )
-    if review is None:
-        raise HTTPException(status_code=404, detail="Scenario not found.")
-    return _scenario_response(review)
+    if review is not None:
+        return _scenario_response(review)
+
+    entry = _IN_FLIGHT.get(scenario_id)
+    if entry is not None and entry.get("user_id") == user["id"]:
+        if entry.get("error"):
+            raise HTTPException(
+                status_code=503,
+                detail=f"Scenario analysis could not be completed: {entry['error']}",
+            )
+        return _running_submission(
+            entry["review_oid"], entry["scenario"], entry["run_id"]
+        )
+
+    raise HTTPException(status_code=404, detail="Scenario not found.")
 
 
 @router.get("/runs", response_model=list[ScenarioRunSummary])

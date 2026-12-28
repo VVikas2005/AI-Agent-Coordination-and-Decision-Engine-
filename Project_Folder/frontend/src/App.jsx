@@ -355,7 +355,9 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const analysisInFlight = useRef(false);
   const requestIdRef = useRef(null);
   const pendingScenarioId =
-    result?.status === "pending_review" ? result.id : null;
+    result?.status === "pending_review" || result?.status === "running"
+      ? result.id
+      : null;
 
   async function loadHistory(query = "") {
     setHistoryStatus("loading");
@@ -497,6 +499,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     if (!pendingScenarioId) return undefined;
     let isCurrent = true;
     let refreshInFlight = false;
+    let previousStatus = null;
 
     async function refreshPendingResult() {
       if (!isCurrent || refreshInFlight) return;
@@ -507,14 +510,18 @@ function UserWorkspace({ token, currentUser, onLogout }) {
           token,
         );
         if (isCurrent) {
+          if (
+            latest.status === "approved" ||
+            (previousStatus === "running" && latest.status !== "running")
+          ) {
+            void loadHistory(historyQuery);
+          }
+          previousStatus = latest.status;
           setResult((current) =>
             current?.id === pendingScenarioId ? latest : current,
           );
           setError("");
           setPollError("");
-          if (latest.status === "approved") {
-            void loadHistory(historyQuery);
-          }
         }
       } catch (pollError) {
         if (isCurrent) setPollError(errorMessage(pollError));
@@ -886,6 +893,28 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                         <p className="error-hint">{backendMessage}</p>
                       )}
                     </div>
+                  </div>
+                  </motion.div>
+                ) : result?.status === "running" ? (
+                  <motion.div key="still-running" {...briefMotion}>
+                  <div className="ws-analyzing-state" role="status">
+                    <div className="ws-analyzing-head">
+                      <span className="large-spinner" aria-hidden="true" />
+                      <div>
+                        <span className="ws-mono-label">WORKFLOW CONTINUING</span>
+                        <h3>Local Ollama is still finishing the five-agent run.</h3>
+                        <p>
+                          The run is continuing safely on the backend and will
+                          be saved automatically. This page checks for the
+                          result every 5 seconds — please keep it open.
+                        </p>
+                      </div>
+                    </div>
+                    <AgentPipeline isAnalyzing variant="showcase" />
+                    <BriefSkeleton />
+                    {pollError ? (
+                      <p className="pending-note" role="alert">{pollError}</p>
+                    ) : null}
                   </div>
                   </motion.div>
                 ) : result?.status && result.status !== "approved" ? (

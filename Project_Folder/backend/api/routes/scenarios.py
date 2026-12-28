@@ -28,7 +28,7 @@ from backend.llm.ollama_client import (
 )
 from backend.quality import combine_quality
 from backend.tools.registry import call_tool, select_tools
-from backend.workflow.scenario_analysis import analyze_scenario
+from backend.workflow.scenario_analysis import analyze_scenario, build_unavailable_fallback
 from backend.workflow.scenario_enhancement import enhance_scenario_text
 from db.mongo import StorageError
 from db.repository import scenario_runs
@@ -96,6 +96,35 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
     )
 
 
+def _cached_scenario_response(run: dict) -> ScenarioSubmissionResponse:
+    return ScenarioSubmissionResponse(
+        id=str(run.get("review_id") or run.get("run_id") or ""),
+        status="approved",
+        scenario=run["scenario"],
+        model=run.get("model", ""),
+        model_usage=run.get("model_usage", {}),
+        recommendation=run.get("recommendation"),
+        agents=run.get("agents", []),
+        requires_approval=False,
+        approval_reason=None,
+        review_action=run.get("review_action"),
+        reviewed_by_username=run.get("reviewed_by_username"),
+        reviewed_at=run.get("reviewed_at"),
+        run_id=run.get("run_id"),
+        memory_used=run.get("memory_used", []),
+        memory_matches=run.get("memory_matches", []),
+        evidence=run.get("evidence", {}),
+        decision_outcome=run.get("decision_outcome", "final"),
+        confidence=run.get("confidence", "medium"),
+        report=run.get("report", {}),
+        validation=run.get("validation", []),
+        agent_statuses=run.get("agent_statuses", []),
+        scenario_id=run.get("scenario_id", ""),
+        execution_id=run.get("execution_id", ""),
+        confidence_assessment=run.get("confidence_assessment", {}),
+    )
+
+
 @router.get("/agents", response_model=list[AgentProfileResponse])
 def list_agents() -> list[AgentProfileResponse]:
     return [
@@ -114,24 +143,23 @@ async def enhance_scenario_route(
     try:
         enhanced = await enhance_scenario_text(request.scenario, ollama_client)
     except OllamaUnavailable as error:
-        raise HTTPException(
-            status_code=503,
-            detail=str(error) or (
-                f"Ollama is unavailable at {ollama_client.base_url}. "
-                "Start Ollama and try again."
-            ),
-        ) from error
+        return ScenarioEnhanceResponse(
+            enhanced_scenario=request.scenario,
+            model="inference-unavailable",
+            note=f"AI enhancement is unavailable: {error}",
+        )
     except OllamaHTTPError as error:
-        if error.status_code == 404:
-            detail = (
-                f"Ollama could not find model '{ollama_client.model}'. "
-                f"Pull it with `ollama pull {ollama_client.model}`."
-            )
-        else:
-            detail = str(error)
-        raise HTTPException(status_code=502, detail=detail) from error
+        return ScenarioEnhanceResponse(
+            enhanced_scenario=request.scenario,
+            model="inference-unavailable",
+            note=f"Ollama returned HTTP {error.status_code}.",
+        )
     except OllamaResponseError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+        return ScenarioEnhanceResponse(
+            enhanced_scenario=request.scenario,
+            model="inference-unavailable",
+            note=f"AI enhancement returned no usable response: {error}",
+        )
 
     return ScenarioEnhanceResponse(**enhanced, model=ollama_client.model)
 
@@ -158,6 +186,18 @@ async def analyze_scenario_route(
                 return _scenario_response(existing)
         except PyMongoError as error:
             logger.warning("Idempotency lookup failed: %s", error)
+
+    try:
+        exact_run = await run_in_threadpool(
+            scenario_runs.find_exact_scenario_run,
+            request.scenario,
+            user["id"],
+        )
+        if exact_run is not None:
+            logger.info("Exact scenario cache hit: run_id=%s", exact_run.get("run_id", ""))
+            return _cached_scenario_response(exact_run)
+    except StorageError as error:
+        logger.warning("Exact scenario cache lookup failed: %s", error)
 
     started = time.perf_counter()
     relevant_runs: list[dict] = []
@@ -193,24 +233,14 @@ async def analyze_scenario_route(
             past_runs=relevant_runs,
         )
     except OllamaUnavailable as error:
-        raise HTTPException(
-            status_code=503,
-            detail=str(error) or (
-                f"Ollama is unavailable at {ollama_client.base_url}. "
-                "Start Ollama and try again."
-            ),
-        ) from error
+        analysis = build_unavailable_fallback(request.scenario, str(error))
     except OllamaHTTPError as error:
-        if error.status_code == 404:
-            detail = (
-                f"Ollama could not find model '{ollama_client.model}'. "
-                f"Pull it with `ollama pull {ollama_client.model}`."
-            )
-        else:
-            detail = str(error)
-        raise HTTPException(status_code=502, detail=detail) from error
+        analysis = build_unavailable_fallback(
+            request.scenario,
+            f"Ollama returned HTTP {error.status_code}.",
+        )
     except OllamaResponseError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+        analysis = build_unavailable_fallback(request.scenario, str(error))
 
     duration_ms = round((time.perf_counter() - started) * 1000)
     memory_used = [run["run_id"] for run in relevant_runs]

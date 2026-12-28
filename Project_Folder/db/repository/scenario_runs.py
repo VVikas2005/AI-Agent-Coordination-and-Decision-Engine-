@@ -10,6 +10,8 @@ status, created_at``
 from __future__ import annotations
 
 import re
+import hashlib
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
@@ -58,6 +60,17 @@ def _keywords(text: str) -> set[str]:
     }
 
 
+def normalize_scenario_for_cache(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text or "").casefold()
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized
+
+
+def scenario_cache_key(text: str) -> str:
+    normalized = normalize_scenario_for_cache(text)
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
 
 def ensure_indexes() -> None:
     """Create the collection indexes if they do not exist (idempotent)."""
@@ -66,6 +79,9 @@ def ensure_indexes() -> None:
         collection.create_index([("run_id", ASCENDING)], unique=True)
         collection.create_index([("created_at", DESCENDING)])
         collection.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
+        collection.create_index(
+            [("user_id", ASCENDING), ("scenario_cache_key", ASCENDING)],
+        )
     except PyMongoError as error:
         raise StorageError(
             f"Could not initialise the '{COLLECTION}' collection: {error}"
@@ -127,6 +143,8 @@ def save_scenario_run(
     document: dict[str, Any] = {
         "run_id": run_id or new_run_id(),
         "scenario": payload["scenario"],
+        "scenario_normalized": normalize_scenario_for_cache(payload["scenario"]),
+        "scenario_cache_key": scenario_cache_key(payload["scenario"]),
         "model": payload["model"],
         "model_usage": dict(payload.get("model_usage") or {}),
         "recommendation": payload["recommendation"],
@@ -310,6 +328,43 @@ def find_relevant_runs(
 
     scored.sort(key=lambda item: item[0], reverse=True)
     return [document for _, document in scored[: max(limit, 0)]]
+
+
+def find_exact_scenario_run(
+    scenario: str,
+    user_id: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    cache_key = scenario_cache_key(scenario)
+    normalized = normalize_scenario_for_cache(scenario)
+    filters: dict[str, Any] = {
+        "status": "completed",
+        "$and": [
+            {
+                "$or": [
+                    {"review_status": "approved"},
+                    {"review_status": {"$exists": False}},
+                ]
+            },
+            {
+                "$or": [
+                    {"scenario_cache_key": cache_key},
+                    {"scenario_normalized": normalized},
+                    {"scenario": scenario.strip()},
+                ]
+            },
+        ],
+    }
+    if user_id is not None:
+        filters["user_id"] = str(user_id)
+    try:
+        doc = get_collection(COLLECTION).find_one(
+            filters,
+            NO_ID,
+            sort=[("created_at", DESCENDING)],
+        )
+        return _sanitize_run_for_user(doc) if doc is not None else None
+    except PyMongoError as error:
+        raise StorageError(f"Could not search exact scenario cache: {error}") from error
 
 
 

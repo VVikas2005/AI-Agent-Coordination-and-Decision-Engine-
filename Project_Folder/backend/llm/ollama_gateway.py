@@ -3,7 +3,8 @@ import os
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 app = FastAPI(
     title="Private Ollama Gateway",
@@ -22,6 +23,11 @@ ALLOWED_ENDPOINTS = {
     ("POST", "api/chat"),
     ("POST", "api/show"),
 }
+
+
+async def _close_stream(upstream: httpx.Response, client: httpx.AsyncClient) -> None:
+    await upstream.aclose()
+    await client.aclose()
 
 
 @app.api_route("/{path:path}", methods=["GET", "POST"])
@@ -65,25 +71,37 @@ async def proxy_ollama(path: str, request: Request):
     }
 
     try:
-        async with httpx.AsyncClient(
+        client = httpx.AsyncClient(
             timeout=httpx.Timeout(600.0, connect=10.0),
             trust_env=False,
-        ) as client:
-            upstream = await client.request(
-                method=request.method,
-                url=f"{OLLAMA_URL}/{path}",
-                content=body if body else None,
-                headers=headers,
+        )
+        try:
+            upstream = await client.send(
+                client.build_request(
+                    method=request.method,
+                    url=f"{OLLAMA_URL}/{path}",
+                    content=body if body else None,
+                    headers=headers,
+                ),
+                stream=True,
             )
+        except (httpx.TimeoutException, httpx.HTTPError):
+            await client.aclose()
+            raise
 
-        return Response(
-            content=upstream.content,
+        return StreamingResponse(
+            upstream.aiter_raw(),
             status_code=upstream.status_code,
             headers={
                 "content-type": upstream.headers.get(
                     "content-type", "application/json"
                 )
             },
+            background=BackgroundTask(
+                _close_stream,
+                upstream,
+                client,
+            ),
         )
 
     except httpx.TimeoutException:

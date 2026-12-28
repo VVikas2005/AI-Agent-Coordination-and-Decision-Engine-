@@ -22,9 +22,9 @@ services:
         value: ai_decision_engine
       - key: MONGO_TIMEOUT_MS
         value: "10000"
-      # Cloud-reachable Ollama endpoint (e.g. Ollama Cloud, GPU server, or Cloudflare Tunnel).
+      # Fixed public domain for the local Ollama server (ngrok static development domain).
       - key: OLLAMA_BASE_URL
-        sync: false
+        value: https://nonspatial-semispeculatively-amanda.ngrok-free.dev
       # Optional bearer token for Ollama Cloud or an authenticating reverse proxy.
       - key: OLLAMA_API_KEY
         sync: false

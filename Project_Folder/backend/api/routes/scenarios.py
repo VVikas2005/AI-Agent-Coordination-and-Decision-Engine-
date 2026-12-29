@@ -86,6 +86,9 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
     return ScenarioSubmissionResponse(
         id=str(review["_id"]),
         status=status_value,
+        processing_status=review.get("processing_status") or status_value,
+        original_scenario=review.get("original_scenario") or review["scenario"],
+        enhanced_scenario=review.get("enhanced_scenario") or review["scenario"],
         scenario=review["scenario"],
         model=review["model"],
         model_usage=(
@@ -137,6 +140,9 @@ def _cached_scenario_response(run: dict) -> ScenarioSubmissionResponse:
     return ScenarioSubmissionResponse(
         id=str(run.get("review_id") or run.get("run_id") or ""),
         status="approved",
+        processing_status=run.get("processing_status") or "completed",
+        original_scenario=run.get("original_scenario") or run["scenario"],
+        enhanced_scenario=run.get("enhanced_scenario") or run["scenario"],
         scenario=run["scenario"],
         model=run.get("model", ""),
         model_usage=run.get("model_usage", {}),
@@ -223,18 +229,6 @@ async def analyze_scenario_route(
                 return _scenario_response(existing)
         except PyMongoError as error:
             logger.warning("Idempotency lookup failed: %s", error)
-
-    try:
-        exact_run = await run_in_threadpool(
-            scenario_runs.find_exact_scenario_run,
-            request.scenario,
-            user["id"],
-        )
-        if exact_run is not None:
-            logger.info("Exact scenario cache hit: run_id=%s", exact_run.get("run_id", ""))
-            return _cached_scenario_response(exact_run)
-    except StorageError as error:
-        logger.warning("Exact scenario cache lookup failed: %s", error)
 
     if request_id:
         inflight_id = _IN_FLIGHT_BY_REQUEST.get((user["id"], request_id))
@@ -358,6 +352,12 @@ async def _execute_and_store_analysis(
         )
     except OllamaResponseError as error:
         analysis = build_unavailable_fallback(scenario, str(error))
+    except Exception as error:
+        logger.exception("Unexpected AI workflow failure for scenario: %s", error)
+        analysis = build_unavailable_fallback(
+            scenario,
+            f"The AI workflow failed: {type(error).__name__}.",
+        )
 
     duration_ms = round((time.perf_counter() - started) * 1000)
     memory_used = [run["run_id"] for run in relevant_runs]
@@ -380,6 +380,8 @@ async def _execute_and_store_analysis(
         "_id": review_oid,
         "user_id": user["id"],
         "username": user["username"],
+        "original_scenario": scenario,
+        "enhanced_scenario": scenario if analysis.scenario == scenario else analysis.scenario,
         "scenario": analysis.scenario,
         "model": analysis.model,
         "model_usage": getattr(analysis, "model_usage", {}),
@@ -400,7 +402,24 @@ async def _execute_and_store_analysis(
         "confidence": analysis.confidence,
         "scenario_id": analysis.scenario_id,
         "execution_id": analysis.execution_id,
+        "scenario_understanding": getattr(analysis, "scenario_understanding", {}) or {},
         "confidence_assessment": analysis.confidence_assessment.model_dump(),
+        "executive_summary": (analysis.report or {}).get("executive_summary", ""),
+        "risk_assessments": (
+            (analysis.report or {}).get("risk_assessment")
+            or (analysis.report or {}).get("risk_assessments")
+            or []
+        ),
+        "supporting_reasoning": (
+            (analysis.report or {}).get("decision_justification", "")
+        ),
+        "recommended_actions": (
+            (analysis.report or {}).get("implementation_roadmap")
+            or (analysis.report or {}).get("recommended_actions")
+            or []
+        ),
+        "processing_status": review_status,
+        "updated_at": datetime.now(timezone.utc),
         "audit_log": [
             {
                 "action": "submitted",
@@ -449,6 +468,8 @@ async def _execute_and_store_analysis(
             duration_ms=duration_ms,
             memory_used=memory_used,
             memory_matches=memory_matches,
+            original_scenario=scenario,
+            enhanced_scenario=analysis.scenario,
             user_id=user["id"],
             username=user["username"],
             review_status=review_status,

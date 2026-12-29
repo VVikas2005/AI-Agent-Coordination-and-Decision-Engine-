@@ -4,7 +4,7 @@ import threading
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request, status
-from pymongo import ASCENDING
+from pymongo import ASCENDING, DESCENDING
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
@@ -46,6 +46,15 @@ def initialize_database(database: Database) -> None:
     sessions.create_index("token_hash", unique=True)
     sessions.create_index("expires_at", expireAfterSeconds=0)
     reviews.create_index([("status", ASCENDING), ("created_at", ASCENDING)])
+    reviews.create_index(
+        [("user_id", ASCENDING), ("created_at", DESCENDING), ("_id", DESCENDING)]
+    )
+    reviews.create_index(
+        "scenario_id",
+        unique=True,
+        partialFilterExpression={"scenario_id": {"$type": "string", "$gt": ""}},
+        name="unique_scenario_id",
+    )
     # A repeated client request_id must never create a second review/run.
     # Partial index keeps legacy reviews without request_id valid.
     reviews.create_index(

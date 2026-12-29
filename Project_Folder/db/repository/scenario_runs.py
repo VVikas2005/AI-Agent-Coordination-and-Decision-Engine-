@@ -78,7 +78,15 @@ def ensure_indexes() -> None:
         collection = get_collection(COLLECTION)
         collection.create_index([("run_id", ASCENDING)], unique=True)
         collection.create_index([("created_at", DESCENDING)])
-        collection.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
+        collection.create_index(
+            [("user_id", ASCENDING), ("created_at", DESCENDING), ("_id", DESCENDING)]
+        )
+        collection.create_index(
+            "scenario_id",
+            unique=True,
+            partialFilterExpression={"scenario_id": {"$type": "string", "$gt": ""}},
+            name="unique_scenario_id",
+        )
         collection.create_index(
             [("user_id", ASCENDING), ("scenario_cache_key", ASCENDING)],
         )
@@ -102,6 +110,8 @@ def save_scenario_run(
     duration_ms: Optional[int] = None,
     memory_used: Optional[list[str]] = None,
     memory_matches: Optional[list[dict[str, Any]]] = None,
+    original_scenario: Optional[str] = None,
+    enhanced_scenario: Optional[str] = None,
     user_id: Optional[str] = None,
     username: Optional[str] = None,
     review_status: str = "approved",
@@ -142,6 +152,8 @@ def save_scenario_run(
     )
     document: dict[str, Any] = {
         "run_id": run_id or new_run_id(),
+        "original_scenario": original_scenario if original_scenario is not None else payload["scenario"],
+        "enhanced_scenario": enhanced_scenario if enhanced_scenario is not None else payload["scenario"],
         "scenario": payload["scenario"],
         "scenario_normalized": normalize_scenario_for_cache(payload["scenario"]),
         "scenario_cache_key": scenario_cache_key(payload["scenario"]),
@@ -166,10 +178,31 @@ def save_scenario_run(
         "memory_used": list(memory_used or []),
         "memory_matches": list(memory_matches or []),
         "status": "completed",
+        "processing_status": "completed",
         "review_status": review_status,
         "approval_reason": resolved_approval_reason,
         "requires_approval": resolved_requires_approval,
         "created_at": datetime.now(timezone.utc),
+        "updated_at": datetime.now(timezone.utc),
+        "final_recommendation": payload["recommendation"],
+        "executive_summary": dict(report).get("executive_summary", ""),
+        "risk_assessments": (
+            dict(report).get("risk_assessment")
+            or dict(report).get("risk_assessments")
+            or []
+        ),
+        "confidence_assessment": (
+            dict(confidence_assessment)
+            if isinstance(confidence_assessment, dict)
+            else {}
+        ),
+        "supporting_reasoning": dict(report).get("decision_justification", ""),
+        "recommended_actions": (
+            dict(report).get("implementation_roadmap")
+            or dict(report).get("recommended_actions")
+            or []
+        ),
+        "scenario_understanding": dict(payload.get("scenario_understanding") or {}),
     }
     if review_id is not None:
         document["review_id"] = str(review_id)
@@ -261,7 +294,7 @@ def list_scenario_runs(
         cursor = (
             get_collection(COLLECTION)
             .find(filters, SUMMARY_PROJECTION)
-            .sort("created_at", DESCENDING)
+            .sort([("created_at", DESCENDING), ("_id", DESCENDING)])
             .skip(max(skip, 0))
             .limit(max(min(limit, 100), 1))
         )
@@ -360,7 +393,7 @@ def find_exact_scenario_run(
         doc = get_collection(COLLECTION).find_one(
             filters,
             NO_ID,
-            sort=[("created_at", DESCENDING)],
+            sort=[("created_at", DESCENDING), ("_id", DESCENDING)],
         )
         return _sanitize_run_for_user(doc) if doc is not None else None
     except PyMongoError as error:

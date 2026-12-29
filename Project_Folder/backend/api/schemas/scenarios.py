@@ -194,6 +194,9 @@ class ScenarioRunSummary(BaseModel):
     id: str | None = None
     run_id: str
     status: str = "approved"
+    processing_status: str = "completed"
+    original_scenario: str = ""
+    enhanced_scenario: str = ""
     scenario: str
     model: str
     model_usage: dict[str, str] = Field(default_factory=dict)
@@ -214,6 +217,10 @@ class ScenarioRunSummary(BaseModel):
     confidence: str = "medium"
     scenario_id: str = ""
     execution_id: str = ""
+    executive_summary: str = ""
+    risk_assessments: list[Any] = Field(default_factory=list)
+    supporting_reasoning: str = ""
+    recommended_actions: list[str] = Field(default_factory=list)
     confidence_assessment: ConfidenceAssessment = Field(
         default_factory=ConfidenceAssessment
     )
@@ -242,6 +249,9 @@ class ScenarioRunDetail(ScenarioRunSummary):
 class ScenarioSubmissionResponse(BaseModel):
     id: str
     status: str
+    processing_status: str = "completed"
+    original_scenario: str = ""
+    enhanced_scenario: str = ""
     scenario: str
     model: str
     model_usage: dict[str, str] = Field(default_factory=dict)

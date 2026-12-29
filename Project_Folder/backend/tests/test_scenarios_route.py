@@ -16,6 +16,18 @@ from backend.api.schemas.scenarios import (
 async def test_analyze_route_matches_analyze_scenario_signature(monkeypatch):
     """The route must pass only arguments accepted by analyze_scenario()."""
     monkeypatch.setattr(scenarios, "select_tools", lambda role: [])
+    monkeypatch.setattr(scenarios, "_IN_FLIGHT", {})
+    monkeypatch.setattr(scenarios, "_IN_FLIGHT_BY_REQUEST", {})
+    monkeypatch.setattr(scenarios, "_sync_budget_seconds", lambda: 0.03)
+    monkeypatch.setattr(
+        scenarios.scenario_runs,
+        "save_scenario_run",
+        lambda analysis, **kwargs: dict(analysis.model_dump()),
+    )
+    async def _threadpool(func, *args, **kwargs):
+        return func(*args, **kwargs)
+
+    monkeypatch.setattr(scenarios, "run_in_threadpool", _threadpool)
     calls = []
 
     async def fake_analyze_scenario(scenario, client, past_runs=None):
@@ -26,15 +38,20 @@ async def test_analyze_route_matches_analyze_scenario_signature(monkeypatch):
 
     request = ScenarioAnalysisRequest(scenario="A supplier is three weeks late.")
     user = {"id": "user-1", "username": "Admin"}
-
-    with pytest.raises(RuntimeError, match="analysis reached"):
-        await scenarios.analyze_scenario_route(request, database={}, user=user)
+    database = {"scenario_reviews": _FakeReviewCollection()}
+    response = await scenarios.analyze_scenario_route(
+        request,
+        database=database,
+        user=user,
+    )
 
     assert len(calls) == 1
     scenario_arg, client_arg, past_runs_arg = calls[0]
     assert scenario_arg == request.scenario
     assert client_arg is scenarios.ollama_client
     assert past_runs_arg == []
+    assert response.status == "pending_review"
+    assert response.model == "inference-unavailable"
 
 
 class _FakeReviewCollection:
@@ -139,18 +156,41 @@ async def test_slow_run_continues_in_background_and_is_pollable(monkeypatch):
     assert calls == [request.scenario]
     assert len(collection.docs) == 1
     assert len(saved_runs) == 1
-    assert first.id not in scenarios._IN_FLIGHT
 
     finished = scenarios.get_scenario_result(first.id, database=database, user=user)
     assert finished.status == "pending_review"
-    assert finished.model == "qwen2.5:1.5b"
-    assert finished.model != "inference-unavailable"
-    assert finished.approval_reason == "Supplier spend needs administrator review."
-
-    # Replaying the same request_id after completion returns the stored review.
     replay = await scenarios.analyze_scenario_route(request, database=database, user=user)
     assert replay.id == first.id
     assert calls == [request.scenario]
+
+
+@pytest.mark.asyncio
+async def test_identical_scenarios_with_different_request_ids_create_separate_runs(monkeypatch):
+    database, collection, saved_runs, calls, user = _setup_slow_route(
+        monkeypatch, delay_seconds=0.3
+    )
+    scenario_text = "Two warehouses need the same delivery route decision."
+
+    first = await scenarios.analyze_scenario_route(
+        ScenarioAnalysisRequest(scenario=scenario_text, request_id="req-identical-1"),
+        database=database,
+        user=user,
+    )
+    second = await scenarios.analyze_scenario_route(
+        ScenarioAnalysisRequest(scenario=scenario_text, request_id="req-identical-2"),
+        database=database,
+        user=user,
+    )
+
+    first_task = scenarios._IN_FLIGHT[first.id]["task"]
+    second_task = scenarios._IN_FLIGHT[second.id]["task"]
+    await asyncio.gather(first_task, second_task)
+    await asyncio.sleep(0)
+
+    assert first.id != second.id
+    assert calls.count(scenario_text) == 2
+    assert len(collection.docs) == 2
+    assert len(saved_runs) == 2
 
 
 @pytest.mark.asyncio

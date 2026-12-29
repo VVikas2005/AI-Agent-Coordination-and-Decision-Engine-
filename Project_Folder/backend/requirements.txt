@@ -17,6 +17,7 @@ pydantic_core==2.50.5
 psycopg2-binary==2.9.13
 pymongo==4.20.3
 pytest==9.2.0
+pytest-asyncio>=0.24.0,<2
 python-dotenv==1.2.4
 starlette==1.7.0
 typing-inspection==0.4.5

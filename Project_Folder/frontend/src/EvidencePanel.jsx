@@ -46,7 +46,11 @@ function EvidencePanel({ evidence, compact = false }) {
       {(contradictions.length > 0 || sources.length > 0) ? (
         <div className="evidence-sources">
           {contradictions.length > 0 ? (<><span className="evidence-card-label">Contradictions</span><ul>{contradictions.map((item, i) => <li key={`c-${i}`}>{item}</li>)}</ul></>) : null}
-          {sources.length > 0 ? (<><span className="evidence-card-label">Sources / evidence basis</span><ul>{sources.map((item, i) => <li key={`s-${i}`}>{item}</li>)}</ul></>) : null}
+          {sources.length > 0 ? (<><span className="evidence-card-label">Sources / evidence basis</span><ul>{sources.map((item, i) => {
+            const url = typeof item === "string" && /^https?:\/\//i.test(item.trim()) ? item.trim() : (item?.url || (typeof item?.reference === "string" && /^https?:\/\//i.test(item.reference.trim()) ? item.reference.trim() : ""));
+            const label = typeof item === "string" ? item : (item?.title || item?.name || item?.reference || url || "Source");
+            return <li key={`s-${i}`}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{label}</a> : label}</li>;
+          })}</ul></>) : null}
         </div>
       ) : null}
       <p className="evidence-footnote">Evidence is merged from Planning/Research/Decision outputs. No live web search is claimed unless sources are shown.</p>

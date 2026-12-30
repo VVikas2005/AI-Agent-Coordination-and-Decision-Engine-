@@ -6,7 +6,10 @@ TOOL_NAME = "search_approved_decisions"
 
 
 def test_tool_selection_is_limited_to_research_agent() -> None:
-    assert [tool.name for tool in registry.select_tools("research")] == [TOOL_NAME]
+    assert [tool.name for tool in registry.select_tools("research")] == [
+        TOOL_NAME,
+        "web_search",
+    ]
     assert registry.select_tools("decision") == ()
 
 

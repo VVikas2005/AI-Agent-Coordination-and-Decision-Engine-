@@ -3,9 +3,11 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import ValidationError
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from starlette.concurrency import run_in_threadpool
@@ -59,6 +61,7 @@ def _running_submission(
     review_oid: ObjectId,
     scenario: str,
     run_id: str,
+    agent_statuses: list | None = None,
 ) -> ScenarioSubmissionResponse:
     return ScenarioSubmissionResponse(
         id=str(review_oid),
@@ -73,7 +76,81 @@ def _running_submission(
             "The result will appear automatically once it finishes."
         ),
         run_id=run_id,
+        agent_statuses=agent_statuses or [],
     )
+
+
+def _inflight_run_detail(entry: dict[str, Any]) -> ScenarioRunDetail:
+    """Build a valid run payload for a scenario that has not been stored yet.
+
+    ``agent_count`` is required by ``ScenarioRunDetail``. Omitting it raised
+    an unhandled validation error and returned HTTP 500 during polling.
+    """
+    agents = entry.get("agents") if isinstance(entry.get("agents"), list) else []
+    started = entry.get("started_at") or datetime.now(timezone.utc)
+    if not isinstance(started, datetime):
+        started = datetime.now(timezone.utc)
+    return ScenarioRunDetail(
+        id=str(entry.get("review_oid") or ""),
+        run_id=str(entry.get("run_id") or ""),
+        status="running",
+        scenario=str(entry.get("scenario") or ""),
+        model=ollama_client.model,
+        recommendation="",
+        agent_count=len(agents),
+        agents=agents,
+        created_at=started,
+        requires_approval=True,
+        approval_reason=(
+            "Local Ollama is still running this analysis. "
+            "The result will appear automatically once it finishes."
+        ),
+        agent_statuses=entry.get("agent_statuses") or [],
+        report={},
+    )
+
+
+def _scenario_run_detail(document: dict[str, Any]) -> ScenarioRunDetail:
+    """Validate a stored run, filling fields older documents may omit."""
+    payload = dict(document)
+    agents = payload.get("agents")
+    if not isinstance(agents, list):
+        agents = []
+    payload["agents"] = agents
+    if payload.get("agent_count") is None:
+        payload["agent_count"] = len(agents)
+    if payload.get("recommendation") is None:
+        payload["recommendation"] = ""
+    if not payload.get("model"):
+        payload["model"] = "unknown"
+    if payload.get("scenario") is None:
+        payload["scenario"] = ""
+    if payload.get("created_at") is None:
+        payload["created_at"] = datetime.now(timezone.utc)
+    if payload.get("run_id") is None:
+        payload["run_id"] = ""
+    if not isinstance(payload.get("agent_statuses"), list):
+        payload["agent_statuses"] = []
+    if not isinstance(payload.get("validation"), list):
+        payload["validation"] = []
+    if not isinstance(payload.get("report"), dict):
+        payload["report"] = {}
+    if "feedback" in payload and not isinstance(payload.get("feedback"), dict):
+        payload.pop("feedback", None)
+    try:
+        return ScenarioRunDetail(**payload)
+    except ValidationError as error:
+        logger.exception(
+            "Stored run failed response validation: run_id=%s",
+            payload.get("run_id"),
+        )
+        first = error.errors()[0] if error.errors() else {}
+        loc = ".".join(str(part) for part in first.get("loc", ())) or "response"
+        message = first.get("msg") or "invalid stored run"
+        raise HTTPException(
+            status_code=500,
+            detail=f"Stored run could not be returned ({loc}: {message}).",
+        ) from error
 
 
 def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
@@ -123,8 +200,8 @@ def _scenario_response(review: dict) -> ScenarioSubmissionResponse:
             review.get("confidence", "medium") if show_ai_outputs else neutral_label
         ),
         report=(review.get("report") or {}) if show_ai_outputs else {},
-        validation=review.get("validation") or [] if show_ai_outputs else [],
-        agent_statuses=review.get("agent_statuses") or [] if show_ai_outputs else [],
+        validation=(review.get("validation") or []) if show_ai_outputs else [],
+        agent_statuses=(review.get("agent_statuses") or []) if show_ai_outputs else [],
         scenario_id=review.get("scenario_id", ""),
         execution_id=review.get("execution_id", ""),
         confidence_assessment=(
@@ -271,8 +348,50 @@ async def analyze_scenario_route(
                 tool_result.error,
             )
 
+    web_results: list[dict] = []
+    web_error: str | None = None
+    web_tool = next(
+        (tool for tool in select_tools("research") if tool.name == "web_search"),
+        None,
+    )
+    if web_tool is None:
+        web_error = "web_search is not available to the research agent."
+    else:
+        web_res = await run_in_threadpool(
+            call_tool,
+            "research",
+            web_tool.name,
+            query=request.scenario[:300],
+            limit=5,
+        )
+        if web_res.success and isinstance(web_res.data, list):
+            web_results = [item for item in web_res.data if isinstance(item, dict)]
+            logger.info("web_search returned %s source(s)", len(web_results))
+        else:
+            web_error = web_res.error or "web_search failed."
+            logger.warning(
+                "Web search tool unavailable: tool=%s error=%s",
+                web_res.tool_name,
+                web_error,
+            )
+
     review_oid = ObjectId()
     run_id = scenario_runs.new_run_id()
+    inflight_key = str(review_oid)
+
+    def _on_progress(statuses: list, results: list) -> None:
+        entry = _IN_FLIGHT.get(inflight_key)
+        if entry is None:
+            return
+        entry["agent_statuses"] = [
+            item.model_dump() if hasattr(item, "model_dump") else dict(item)
+            for item in statuses
+        ]
+        entry["agents"] = [
+            item.model_dump() if hasattr(item, "model_dump") else dict(item)
+            for item in results
+        ]
+
     task = asyncio.create_task(
         _execute_and_store_analysis(
             scenario=request.scenario,
@@ -283,9 +402,11 @@ async def analyze_scenario_route(
             review_oid=review_oid,
             run_id=run_id,
             started=started,
+            external_sources=web_results,
+            external_search_error=web_error,
+            on_progress=_on_progress,
         )
     )
-    inflight_key = str(review_oid)
     _IN_FLIGHT[inflight_key] = {
         "task": task,
         "review_oid": review_oid,
@@ -293,6 +414,10 @@ async def analyze_scenario_route(
         "user_id": user["id"],
         "scenario": request.scenario,
         "error": None,
+        "started_at": datetime.now(timezone.utc),
+        "agents": [],
+        "agent_statuses": [],
+        "external_sources": web_results,
     }
     if request_id:
         _IN_FLIGHT_BY_REQUEST[(user["id"], request_id)] = inflight_key
@@ -329,7 +454,12 @@ async def analyze_scenario_route(
         "Scenario analysis continuing in background past synchronous budget: id=%s",
         inflight_key,
     )
-    return _running_submission(review_oid, request.scenario, run_id)
+    return _running_submission(
+        review_oid,
+        request.scenario,
+        run_id,
+        agent_statuses=_IN_FLIGHT.get(inflight_key, {}).get("agent_statuses") or [],
+    )
 
 
 async def _execute_and_store_analysis(
@@ -342,12 +472,18 @@ async def _execute_and_store_analysis(
     review_oid: ObjectId,
     run_id: str,
     started: float,
+    external_sources: list[dict] | None = None,
+    external_search_error: str | None = None,
+    on_progress=None,
 ) -> dict:
     try:
         analysis = await analyze_scenario(
             scenario,
             ollama_client,
             past_runs=relevant_runs,
+            external_sources=external_sources,
+            external_search_error=external_search_error,
+            on_progress=on_progress,
         )
     except OllamaUnavailable as error:
         analysis = build_unavailable_fallback(scenario, str(error))
@@ -502,7 +638,10 @@ def get_scenario_result(
                 detail=f"Scenario analysis could not be completed: {entry['error']}",
             )
         return _running_submission(
-            entry["review_oid"], entry["scenario"], entry["run_id"]
+            entry["review_oid"],
+            entry["scenario"],
+            entry["run_id"],
+            agent_statuses=entry.get("agent_statuses") or [],
         )
 
     raise HTTPException(status_code=404, detail="Scenario not found.")
@@ -585,8 +724,23 @@ def get_scenario_run_route(
             detail=f"MongoDB is unavailable: {error}",
         ) from error
     if document is None:
+        inflight = next(
+            (
+                entry
+                for entry in _IN_FLIGHT.values()
+                if entry.get("run_id") == run_id and entry.get("user_id") == user["id"]
+            ),
+            None,
+        )
+        if inflight is not None:
+            if inflight.get("error"):
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Scenario analysis could not be completed: {inflight['error']}",
+                )
+            return _inflight_run_detail(inflight)
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' was not found.")
-    return ScenarioRunDetail(**document)
+    return _scenario_run_detail(document)
 
 
 @router.post("/runs/{run_id}/feedback", response_model=ScenarioRunDetail)
@@ -617,5 +771,20 @@ def save_run_feedback_route(
             detail=f"MongoDB is unavailable: {error}",
         ) from error
     if document is None:
+        inflight = next(
+            (
+                entry
+                for entry in _IN_FLIGHT.values()
+                if entry.get("run_id") == run_id and entry.get("user_id") == user["id"]
+            ),
+            None,
+        )
+        if inflight is not None:
+            if inflight.get("error"):
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Scenario analysis could not be completed: {inflight['error']}",
+                )
+            return _inflight_run_detail(inflight)
         raise HTTPException(status_code=404, detail=f"Run '{run_id}' was not found.")
-    return ScenarioRunDetail(**document)
+    return _scenario_run_detail(document)

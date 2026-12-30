@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+﻿import { useId, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
 const ICONS = {
@@ -127,6 +127,34 @@ const ICONS = {
     <>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />
       <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+    </>
+  ),
+  home: (
+    <>
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5.5 9.8V21h13V9.8" />
+    </>
+  ),
+  report: (
+    <>
+      <path d="M7 3.5h7l4 4V20.5H7z" />
+      <path d="M14 3.5v4h4M9.5 12h5M9.5 16h5" />
+    </>
+  ),
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  chevronLeft: <path d="m14.5 6-6 6 6 6" />,
+  chevronRight: <path d="m9.5 6 6 6-6 6" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.5M12 19v2.5M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2.5 12H5M19 12h2.5M4.2 19.8 6 18M18 6l1.8-1.8" />
+    </>
+  ),
+  moon: <path d="M14.5 3.5a8.5 8.5 0 1 0 6 14.5 7 7 0 1 1-6-14.5Z" />,
+  bell: (
+    <>
+      <path d="M12 4a4 4 0 0 0-4 4v3l-1.5 2.5h11L16 11V8a4 4 0 0 0-4-4Z" />
+      <path d="M9.5 18a2.7 2.7 0 0 0 5 0" />
     </>
   ),
 };
@@ -264,13 +292,13 @@ export function DecisionEngineCore({
         <svg viewBox="0 0 120 120" className="ws-core-svg">
           <defs>
             <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#A6DCC0" stopOpacity={isActive ? "0.28" : "0.14"} />
-              <stop offset="62%" stopColor="#76A88F" stopOpacity="0.06" />
-              <stop offset="100%" stopColor="#0B1913" stopOpacity="0" />
+              <stop offset="0%" stopColor="#7C88F0" stopOpacity={isActive ? "0.28" : "0.14"} />
+              <stop offset="62%" stopColor="#8B96F2" stopOpacity="0.06" />
+              <stop offset="100%" stopColor="#1A2232" stopOpacity="0" />
             </radialGradient>
             <linearGradient id={gemId} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#C8F0DA" />
-              <stop offset="55%" stopColor="#A6DCC0" />
+              <stop offset="0%" stopColor="#EEF0FF" />
+              <stop offset="55%" stopColor="#7C88F0" />
               <stop offset="100%" stopColor="#D7B16D" />
             </linearGradient>
           </defs>
@@ -614,3 +642,5 @@ export function getExecutiveSections(result) {
     reviewReason: result.approval_reason || "",
   };
 }
+
+

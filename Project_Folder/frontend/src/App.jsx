@@ -1,23 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Upload } from "lucide-react";
 import "./App.css";
 import "./WorkspaceUI.css";
+import "./styles/app-shell.css";
 import AdminDashboard from "./AdminDashboard";
 import AuthPanel from "./AuthPanel";
-import BriefExport from "./BriefExport";
 import EvidencePanel from "./EvidencePanel";
-import ReportDetails from "./ReportDetails";
 import LandingPage from "./LandingPage";
 import QualityDashboard from "./QualityDashboard";
+import AppSidebar from "./components/layout/AppSidebar";
+import AppTopbar from "./components/layout/AppTopbar";
+import DashboardPage from "./components/pages/DashboardPage";
+import WorkflowTrackingPage from "./components/pages/WorkflowTrackingPage";
+import PrecisionResultsPage from "./components/pages/PrecisionResultsPage";
 import {
   AgentPipeline,
   BriefSkeleton,
   DecisionEngineCore,
   Icon,
-  NAV_ICONS,
-  cleanInlineText,
   getDecisionSummary,
-  getExecutiveSections,
   getRiskSummary,
 } from "./WorkspaceVisuals";
 import { API_BASE_URL, apiRequest, UNAUTHORIZED_EVENT } from "./api";
@@ -117,7 +119,7 @@ function wordCount(text) {
   return value ? value.split(/\s+/).length : 0;
 }
 
-function MiniBarChart({ items, ariaLabel, color = "#4f9376" }) {
+function MiniBarChart({ items, ariaLabel, color = "#5965D8" }) {
   const max = Math.max(...items.map((item) => item.value), 1);
   const width = 560;
   const height = 220;
@@ -175,20 +177,6 @@ function MiniBarChart({ items, ariaLabel, color = "#4f9376" }) {
   );
 }
 
-function BrandMark({ subtitle }) {
-  return (
-    <a className="brand" href="#" aria-label="CogniDecision home">
-      <span className="brand-mark" aria-hidden="true">
-        <img src="/favicon.svg" alt="" />
-      </span>
-      <span className="brand-name">
-        <strong>CogniDecision</strong>
-        <span>{subtitle}</span>
-      </span>
-    </a>
-  );
-}
-
 function App() {
   const [token, setToken] = useState("");
   const [currentUser, setCurrentUser] = useState(null);
@@ -197,6 +185,19 @@ function App() {
   );
   const [authMessage, setAuthMessage] = useState("");
   const [showAuth, setShowAuth] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    const stored = localStorage.getItem("aide-theme");
+    if (stored === "light" || stored === "dark") return stored;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
+  const toggleTheme = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("aide-theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     const savedToken = readStoredToken();
@@ -298,13 +299,21 @@ function App() {
   }
   if (!token || !currentUser) {
     if (!showAuth) {
-      return <LandingPage onSignIn={() => setShowAuth(true)} />;
+      return (
+        <LandingPage
+          onSignIn={() => setShowAuth(true)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      );
     }
     return (
       <AuthPanel
         onAuthenticated={handleAuthenticated}
         initialMessage={authMessage}
         onBack={() => setShowAuth(false)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -314,6 +323,8 @@ function App() {
         token={token}
         currentUser={currentUser}
         onLogout={handleLogout}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
@@ -322,17 +333,20 @@ function App() {
       token={token}
       currentUser={currentUser}
       onLogout={handleLogout}
+      theme={theme}
+      onToggleTheme={toggleTheme}
     />
   );
 }
 
-function UserWorkspace({ token, currentUser, onLogout }) {
-  const [activePage, setActivePage] = useState("workspace");
+function UserWorkspace({ token, currentUser, onLogout, theme, onToggleTheme }) {
+  const [activePage, setActivePage] = useState("dashboard");
   const [scenario, setScenario] = useState("");
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
-  const [theme, setTheme] = useState(() => localStorage.getItem("aide-theme") || "dark");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [enhancementNote, setEnhancementNote] = useState("");
@@ -345,9 +359,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [historyError, setHistoryError] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
   const [selectedRunId, setSelectedRunId] = useState(null);
-  const [feedbackNote, setFeedbackNote] = useState("");
-  const [feedbackBusy, setFeedbackBusy] = useState(false);
-  const [feedbackMessage, setFeedbackMessage] = useState("");
   const [quality, setQuality] = useState(null);
   const [qualityStatus, setQualityStatus] = useState("loading");
   const [qualityError, setQualityError] = useState("");
@@ -394,39 +405,12 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       const run = await apiRequest(`/api/runs/${runId}`, token);
       setResult(run);
       setSelectedRunId(runId);
-      setFeedbackNote(run.feedback?.note || "");
-      setFeedbackMessage("");
       setError("");
       setEnhancementNote("");
       setActivePage("workspace");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (loadError) {
       setHistoryError(errorMessage(loadError));
-    }
-  }
-
-  async function submitFeedback(helpful, outcome = null) {
-    if (!result?.run_id || feedbackBusy) return;
-    setFeedbackBusy(true);
-    setFeedbackMessage("");
-    try {
-      const updated = await apiRequest(`/api/runs/${result.run_id}/feedback`, token, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          helpful,
-          note: feedbackNote,
-          outcome,
-        }),
-      });
-      setResult((current) => ({ ...(current || {}), ...updated }));
-      setFeedbackNote(updated.feedback?.note || "");
-      setFeedbackMessage("Feedback saved.");
-      await loadHistory(historyQuery);
-    } catch (saveError) {
-      setFeedbackMessage(errorMessage(saveError));
-    } finally {
-      setFeedbackBusy(false);
     }
   }
 
@@ -593,8 +577,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       });
       setResult(response);
       setSelectedRunId(response.run_id || null);
-      setFeedbackNote("");
-      setFeedbackMessage("");
       await loadHistory(historyQuery);
     } catch (analysisError) {
       setError(errorMessage(analysisError));
@@ -605,17 +587,10 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     }
   }
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("aide-theme", theme);
-  }, [theme]);
-
-  const navItems = [
-    { id: "workspace", label: "Workspace", icon: NAV_ICONS.workspace },
-    { id: "agents", label: "Agents", icon: NAV_ICONS.agents },
-    { id: "history", label: "History", icon: NAV_ICONS.history },
-    { id: "quality", label: "Quality", icon: NAV_ICONS.quality },
-  ];
+  function handleGlobalSearch() {
+    setActivePage("history");
+    loadHistory(historyQuery);
+  }
   const reduceMotion = useReducedMotion();
   const briefMotion = reduceMotion
     ? { initial: false, animate: { opacity: 1 }, exit: { opacity: 1 }, transition: { duration: 0 } }
@@ -627,73 +602,69 @@ function UserWorkspace({ token, currentUser, onLogout }) {
       };
   const riskSummary = getRiskSummary(result);
   const decisionSummary = getDecisionSummary(result);
-  const evidenceCount = result?.evidence
-    ? ["facts", "constraints", "assumptions", "missing", "research_findings", "contradictions", "sources"].reduce(
-        (total, key) => total + (Array.isArray(result.evidence[key]) ? result.evidence[key].length : 0),
-        0,
-      )
-    : 0;
-  const executive = getExecutiveSections(result);
-  const executiveSections = [
-    { key: "findings", label: "Key supporting findings", icon: "search", items: executive.findings },
-    { key: "alternatives", label: "Alternative options", icon: "scale", items: executive.alternatives },
-    { key: "uncertainties", label: "Important uncertainties", icon: "alert", items: executive.uncertainties },
-    { key: "actions", label: "Recommended next actions", icon: "arrow", items: executive.nextActions },
-  ].filter((section) => section.items.length > 0);
 
   return (
-    <div className="app ws-shell" data-theme={theme}>
-      <header className="topbar topbar-nav">
-        <BrandMark subtitle="AI coordination platform" />
-        <nav className="app-nav" aria-label="Primary">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`app-nav-link${activePage === item.id ? " is-active" : ""}`}
-              onClick={() => setActivePage(item.id)}
-              aria-current={activePage === item.id ? "page" : undefined}
-            >
-              <Icon name={item.icon} size={15} className="app-nav-icon" />
-              <span>{item.label}</span>
-              {item.id === "history" && history.length > 0 ? (
-                <span className="app-nav-count">{history.length}</span>
-              ) : null}
-            </button>
-          ))}
-        </nav>
-        <div className="topbar-actions">
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          >
-            <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
-            <span>{theme === "dark" ? "Light" : "Dark"}</span>
-          </button>
-          <div
-            className={`connection-status connection-status--${backendStatus}`}
-            role="status"
-          >
-            <span className="status-dot" aria-hidden="true" />
-            {backendStatus === "checking"
-              ? "Connecting"
-              : backendStatus === "online"
-                ? "Backend connected"
-                : "Backend unavailable"}
-          </div>
-          <span className="signed-in-user" title={currentUser.username}>
-            {currentUser.username}
-          </span>
-          <button className="logout-button" type="button" onClick={onLogout}>
-            Sign out
-          </button>
-        </div>
-      </header>
+    <div className="sa-shell app ws-shell" data-theme={theme}>
+      <AppSidebar
+        activePage={activePage}
+        onNavigate={setActivePage}
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarCollapsed((v) => !v)}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        historyCount={history.length}
+      />
+      <div className="sa-main-wrap">
+        <AppTopbar
+          activePage={activePage}
+          backendStatus={backendStatus}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          currentUser={currentUser}
+          onLogout={onLogout}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onSearch={handleGlobalSearch}
+          searchValue={historyQuery}
+          onSearchChange={setHistoryQuery}
+        />
+        <main className="sa-main workspace">
+        {activePage === "dashboard" && (
+          <DashboardPage
+            currentUser={currentUser}
+            history={history}
+            quality={quality}
+            qualityStatus={qualityStatus}
+            agents={agents}
+            backendStatus={backendStatus}
+            onNavigate={(page) => {
+              setActivePage(page);
+              if (page === "workspace") {
+                window.setTimeout(() => document.querySelector(".scenario-input")?.focus(), 50);
+              }
+            }}
+            onOpenRun={(run) => openHistoryRun(run.run_id || run.id || run._id)}
+            onStartTask={() => {
+              setActivePage("workspace");
+              window.setTimeout(() => document.querySelector(".scenario-input")?.focus(), 50);
+            }}
+          />
+        )}
 
-      <main className="workspace">
+        {activePage === "workflow" && (
+          <WorkflowTrackingPage
+            result={result}
+            isAnalyzing={isAnalyzing}
+            onNavigate={setActivePage}
+          />
+        )}
+
+        {activePage === "results" && (
+          <PrecisionResultsPage
+            result={result}
+            onNavigate={setActivePage}
+          />
+        )}
+
         {activePage === "workspace" && (
           <>
             <section className="intro intro-with-actions workspace-hero">
@@ -786,6 +757,62 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       disabled={isAnalyzing || isEnhancing}
                       required
                     />
+                    <div
+                      className="sa-dropzone"
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.add("is-dragover");
+                      }}
+                      onDragLeave={(e) => {
+                        e.currentTarget.classList.remove("is-dragover");
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.classList.remove("is-dragover");
+                        const file = e.dataTransfer?.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const text = String(reader.result || "").slice(0, 4000);
+                          setScenario(text);
+                          setResult(null);
+                          setSelectedRunId(null);
+                          setError("");
+                          setEnhancementNote(`Loaded from ${file.name}`);
+                        };
+                        reader.readAsText(file);
+                      }}
+                    >
+                      <label className="sa-dropzone-label">
+                        <input
+                          type="file"
+                          accept=".txt,.md,.csv,.json,.log"
+                          className="sa-dropzone-input"
+                          disabled={isAnalyzing || isEnhancing}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              const text = String(reader.result || "").slice(0, 4000);
+                              setScenario(text);
+                              setResult(null);
+                              setSelectedRunId(null);
+                              setError("");
+                              setEnhancementNote(`Loaded from ${file.name}`);
+                            };
+                            reader.readAsText(file);
+                            e.target.value = "";
+                          }}
+                        />
+                        <span className="sa-dropzone-icon" aria-hidden="true">
+                          <Upload size={15} />
+                        </span>
+                        <span className="sa-dropzone-text">
+                          <strong>Add file</strong> or drag &amp; drop (.txt, .md, .csv, .json)
+                        </span>
+                      </label>
+                    </div>
                     <div className="enhance-row">
                       <button
                         className="enhance-button"
@@ -949,227 +976,71 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                   </motion.div>
                 ) : result ? (
                   <motion.div key="result" {...briefMotion}>
-                  <div className="analysis-result">
-                    {result.review_action !== "manual" && result.agent_statuses?.length > 0 ? (
-                      <AgentPipeline statuses={result.agent_statuses} variant="compact" />
-                    ) : null}
+                    <div className="analysis-result" style={{ textAlign: "left" }}>
+                      {result.review_action !== "manual" && result.agent_statuses?.length > 0 ? (
+                        <AgentPipeline statuses={result.agent_statuses} variant="compact" />
+                      ) : null}
 
-                    <div className="ws-report-head">
-                      <span className="ws-mono-label">EXECUTIVE DECISION REPORT</span>
-                      <h3>Executive recommendation</h3>
-                    </div>
-
-                    <div className="ws-brief-overview">
-                      <div className="ws-brief-metrics">
-                        {result.confidence && result.review_action !== "manual" ? (
-                          <div
-                            className="ws-metric"
-                            title={
-                              result.confidence_assessment?.basis?.length
-                                ? result.confidence_assessment.basis.join(" ")
-                                : undefined
-                            }
-                          >
-                            <span className="ws-metric-label">Confidence</span>
-                            <strong className={`ws-metric-value is-${String(result.confidence).toLowerCase()}`}>
-                              {String(result.confidence).replaceAll("_", " ")}
-                            </strong>
-                          </div>
-                        ) : null}
-                        {riskSummary?.level && result.review_action !== "manual" ? (
-                          <div className="ws-metric" title={riskSummary.basis}>
-                            <span className="ws-metric-label">Risk level</span>
-                            <strong className={`ws-metric-value is-${riskSummary.level}`}>
-                              {riskSummary.level}
-                            </strong>
-                          </div>
-                        ) : null}
-                        {evidenceCount > 0 ? (
-                          <div className="ws-metric" title="Items recorded in supporting evidence">
-                            <span className="ws-metric-label">Supporting evidence</span>
-                            <strong className="ws-metric-value">{evidenceCount} items</strong>
-                          </div>
-                        ) : null}
-                        <div className="ws-metric">
-                          <span className="ws-metric-label">Human review</span>
-                          <strong className={`ws-metric-value ${result.requires_approval || result.approval_reason ? "is-moderate" : "is-low-risk"}`}>
-                            {result.review_action === "manual"
-                              ? "Approved"
-                              : result.requires_approval || result.approval_reason
-                                ? "Required"
-                                : "Not required"}
-                          </strong>
-                        </div>
+                      <div className="ws-report-head">
+                        <span className="ws-mono-label">ANALYSIS COMPLETE</span>
+                        <h3>Decision brief ready</h3>
                       </div>
-                      {decisionSummary ? (
-                        <div className="ws-decision-summary">
-                          <span className="ws-mono-label">DECISION CONTEXT</span>
-                          <p>{decisionSummary}</p>
-                        </div>
-                      ) : null}
-                      {riskSummary?.assessment && result.review_action !== "manual" ? (
-                        <p className="ws-risk-assessment">
-                          <span className="ws-metric-label">Risk assessment</span>{" "}
-                          {cleanInlineText(riskSummary.assessment)}
-                        </p>
-                      ) : null}
-                    </div>
 
-                    <article className="recommendation-card">
-                      <div className="recommendation-head-row">
-                        <span className="result-label">{result.review_action === "manual" ? "MANUAL RECOMMENDATION" : "FINAL RECOMMENDATION"}</span>
-                        <div className="report-badges">
-                          {result.review_action === "manual" ? (
-                            <>
-                              <span className="report-badge report-badge--ok">Human approved: Yes</span>
-                              <span className="report-badge report-badge--ok">Manual recommendation</span>
-                            </>
-                          ) : (
-                            <>
-                              {result.decision_outcome ? <span className={`report-badge ${(result.decision_outcome||'').includes('insufficient') || result.decision_outcome==='conditional' ? 'report-badge--warn' : 'report-badge--ok'}`}>{String(result.decision_outcome).replaceAll('_',' ')}</span> : null}
-                              {result.confidence ? <span className={`report-badge report-badge--${String(result.confidence).toLowerCase()}`}>Confidence: {result.confidence}</span> : null}
-                              <span className={`report-badge ${result.requires_approval || result.approval_reason ? "report-badge--warn" : "report-badge--ok"}`}>
-                                Human review: {result.requires_approval || result.approval_reason ? "Required" : "Not required"}
-                              </span>
-                              {result.review_action ? <span className="report-badge report-badge--ok">Review: {String(result.review_action).replaceAll('_', ' ')}</span> : null}
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <p>{cleanText(result.recommendation)}</p>
-                      {result.run_id && (
-                        <p className="run-reference">
-                          Saved to MongoDB &middot; {result.run_id}
-                        </p>
-                      )}
-                      {result.memory_matches?.length > 0 ? (
-                        <div className="memory-reference memory-reference-panel">
-                          <p className="memory-reference-title">
-                            Memory used (approved runs only): {result.memory_matches.length} previous run
-                            {result.memory_matches.length === 1 ? "" : "s"}
-                          </p>
-                          <ul className="memory-match-list">
-                            {result.memory_matches.map((match) => (
-                              <li key={match.run_id} className="memory-match-item">
-                                <span className="memory-match-id">{match.run_id}</span>
-                                <span className="memory-match-why">{match.why}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : result.memory_used?.length > 0 ? (
-                        <p className="memory-reference">
-                          Memory: used {result.memory_used.length} previous run
-                          {result.memory_used.length === 1 ? "" : "s"} &middot;{" "}
-                          {result.memory_used.join(", ")}
-                        </p>
-                      ) : null}
-                    </article>
-
-                    {executiveSections.length > 0 ? (
-                      <div className="ws-executive-grid">
-                        {executiveSections.map((section) => (
-                          <section className="ws-executive-section" key={section.key}>
-                            <div className="ws-executive-head">
-                              <Icon name={section.icon} size={15} />
-                              <span className="ws-mono-label">{section.label}</span>
+                      <div className="ws-brief-overview">
+                        <div className="ws-brief-metrics">
+                          {result.confidence && result.review_action !== "manual" ? (
+                            <div className="ws-metric">
+                              <span className="ws-metric-label">Confidence</span>
+                              <strong className={`ws-metric-value is-${String(result.confidence).toLowerCase()}`}>
+                                {String(result.confidence).replaceAll("_", " ")}
+                              </strong>
                             </div>
-                            <ul>
-                              {section.items.map((item, index) => (
-                                <li key={index}>{item}</li>
-                              ))}
-                            </ul>
-                          </section>
-                        ))}
-                      </div>
-                    ) : null}
-
-
-                    {result.review_action !== "manual" && <EvidencePanel evidence={result.evidence} />}
-
-                    {result.review_action !== "manual" && <ReportDetails result={result} />}
-
-                    {result.run_id || result.id ? (
-                      <BriefExport result={result} />
-                    ) : null}
-
-                    {result.run_id && (
-                      <div className="feedback-card">
-                        <div className="feedback-head">
-                          <div>
-                            <span className="step-label">FEEDBACK</span>
-                            <h3>Was this recommendation helpful?</h3>
-                          </div>
-                          {result.feedback?.updated_at ? (
-                            <span className="feedback-saved">Saved</span>
                           ) : null}
+                          {riskSummary?.level && result.review_action !== "manual" ? (
+                            <div className="ws-metric">
+                              <span className="ws-metric-label">Risk level</span>
+                              <strong className={`ws-metric-value is-${riskSummary.level}`}>
+                                {riskSummary.level}
+                              </strong>
+                            </div>
+                          ) : null}
+                          <div className="ws-metric">
+                            <span className="ws-metric-label">Human review</span>
+                            <strong className={`ws-metric-value ${result.requires_approval || result.approval_reason ? "is-moderate" : "is-low-risk"}`}>
+                              {result.review_action === "manual"
+                                ? "Approved"
+                                : result.requires_approval || result.approval_reason
+                                  ? "Required"
+                                  : "Not required"}
+                            </strong>
+                          </div>
                         </div>
-                        <div className="feedback-actions">
-                          <button
-                            type="button"
-                            className={`feedback-btn${result.feedback?.helpful === true ? " is-active" : ""}`}
-                            onClick={() => submitFeedback(true, result.feedback?.outcome || null)}
-                            disabled={feedbackBusy}
-                          >
-                            Helpful
-                          </button>
-                          <button
-                            type="button"
-                            className={`feedback-btn${result.feedback?.helpful === false ? " is-active" : ""}`}
-                            onClick={() => submitFeedback(false, result.feedback?.outcome || null)}
-                            disabled={feedbackBusy}
-                          >
-                            Not helpful
-                          </button>
-                          <select
-                            className="feedback-select"
-                            value={result.feedback?.outcome || ""}
-                            onChange={(event) =>
-                              submitFeedback(
-                                result.feedback?.helpful ?? null,
-                                event.target.value || null,
-                              )
-                            }
-                            disabled={feedbackBusy}
-                            aria-label="Outcome"
-                          >
-                            <option value="">Outcome (optional)</option>
-                            <option value="worked">Worked</option>
-                            <option value="partial">Partly worked</option>
-                            <option value="did_not_work">Did not work</option>
-                          </select>
-                        </div>
-                        <label className="feedback-note-label" htmlFor="feedback-note">
-                          Note (optional)
-                        </label>
-                        <textarea
-                          id="feedback-note"
-                          className="feedback-note"
-                          rows="2"
-                          maxLength="1000"
-                          placeholder="What was right or wrong about this recommendation?"
-                          value={feedbackNote}
-                          onChange={(event) => setFeedbackNote(event.target.value)}
-                        />
-                        <div className="feedback-footer">
-                          <button
-                            type="button"
-                            className="feedback-save"
-                            onClick={() =>
-                              submitFeedback(
-                                result.feedback?.helpful ?? null,
-                                result.feedback?.outcome || null,
-                              )
-                            }
-                            disabled={feedbackBusy}
-                          >
-                            {feedbackBusy ? "Saving..." : "Save note"}
-                          </button>
-                          {feedbackMessage ? <span className="feedback-message">{feedbackMessage}</span> : null}
-                        </div>
+
+                        {decisionSummary ? (
+                          <div className="ws-decision-summary">
+                            <span className="ws-mono-label">SUMMARY</span>
+                            <p>{decisionSummary}</p>
+                          </div>
+                        ) : null}
                       </div>
-                    )}
-                  </div>
+
+                      <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginTop: "16px" }}>
+                        <button
+                          type="button"
+                          className="primary-btn"
+                          onClick={() => setActivePage("results")}
+                        >
+                          View Precision Results
+                        </button>
+                        <button
+                          type="button"
+                          className="sa-btn sa-btn-secondary"
+                          onClick={() => setActivePage("workflow")}
+                        >
+                          Track Workflow
+                        </button>
+                      </div>
+                    </div>
                   </motion.div>
                 ) : (
                   <motion.div key="empty" {...briefMotion}>
@@ -1184,6 +1055,36 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       </p>
                     </div>
                     <AgentPipeline variant="showcase" />
+                    <div className="sa-quick-grid" aria-label="Quick-start scenarios">
+                      {[
+                        {
+                          title: "Vendor & Procurement",
+                          prompt: "Evaluate whether to switch our primary cloud vendor based on a 22% cost reduction vs. 6-week migration risk.",
+                        },
+                        {
+                          title: "Launch Readiness",
+                          prompt: "Assess if our v2.4 release is ready for general availability given 2 open P2 bugs and 94% test coverage.",
+                        },
+                        {
+                          title: "Resource Allocation",
+                          prompt: "Recommend how to allocate 4 engineers between technical debt reduction and Q3 enterprise feature delivery.",
+                        },
+                        {
+                          title: "Risk Mitigation",
+                          prompt: "Analyze supply-chain contingency options if our primary hardware supplier lead time increases from 14 to 30 days.",
+                        },
+                      ].map((item) => (
+                        <button
+                          key={item.title}
+                          type="button"
+                          className="sa-quick-card"
+                          onClick={() => setScenario(item.prompt)}
+                        >
+                          <span className="sa-quick-title">{item.title}</span>
+                          <span className="sa-quick-desc">{item.prompt}</span>
+                        </button>
+                      ))}
+                    </div>
                     <div className="empty-meta">
                       <span className="empty-meta-dot" />
                       {backendStatus === "online"
@@ -1270,7 +1171,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                 label: `R${index + 1}`,
                 value: Number(run.duration_ms || 0) / 1000,
                 displayValue: run.duration_ms ? `${(run.duration_ms / 1000).toFixed(0)}s` : "—",
-                color: index === recent.length - 1 ? "#A6DCC0" : "#5D9E81",
+                color: index === recent.length - 1 ? "#7C88F0" : "#5965D8",
               }));
               return (
                 <div className="history-insights">
@@ -1370,11 +1271,12 @@ function UserWorkspace({ token, currentUser, onLogout }) {
           </motion.div>
         )}
 
-        <footer className="footer">
+        <footer className="sa-footer">
           <span>CogniDecision — AI Decision Engine</span>
-          <span>Decision support only. Verify critical assumptions.</span>
+          <span>Decision support only. Verify critical assumptions before acting.</span>
         </footer>
       </main>
+      </div>
     </div>
   );
 }
@@ -1417,21 +1319,6 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
     (sum, agent) => sum + wordCount(agent.analysis),
     0,
   );
-  const chartItems = (result?.agents || []).map((agent, index) => {
-    const meta = AGENT_DETAILS[agent.id] || {};
-    return {
-      label: meta.label || `A${index + 1}`,
-      value: wordCount(agent.analysis),
-      displayValue: `${wordCount(agent.analysis)}w`,
-      color:
-        agent.id === active.id
-          ? "#A6DCC0"
-          : agent.id === "decision"
-            ? "#D7B16D"
-            : "#5D9E81",
-      muted: agent.id !== active.id,
-    };
-  });
 
   return (
     <motion.div className="agents-page" {...pageMotion}>
@@ -1573,49 +1460,36 @@ function AgentsPage({ agents, backendStatus, result, onOpenWorkspace }) {
             </div>
           </div>
 
-          <div className="agent-latest">
-            <div className="agent-latest-head">
-              <div>
-                <span className="step-label">LATEST OUTPUT</span>
-                <h3>{active.name} result</h3>
-              </div>
-              {latestAgentOutput ? (
-                <span className="agent-latest-meta">{wordCount(latestAgentOutput.analysis)} words</span>
-              ) : null}
-            </div>
-            {latestAgentOutput ? (
-              <p className="agent-latest-text">{cleanText(latestAgentOutput.analysis)}</p>
-            ) : isManualRecommendation ? (
-              <p className="agent-latest-empty">
-                Manual recommendation: this result was published by an administrator, so AI agent outputs are not shown.
-              </p>
-            ) : (
-              <p className="agent-latest-empty">
-                No run output yet. Submit a scenario in Workspace to see this agent's real output here.
-              </p>
-            )}
-          </div>
-
-          <div className="agent-chart-block">
-            <div className="agent-latest-head">
-              <div>
-                <span className="step-label">OUTPUT COMPARISON</span>
-                <h3>Agent contribution (latest run)</h3>
-              </div>
-              <span className="agent-latest-meta">Words per agent</span>
-            </div>
-            {chartItems.length > 0 ? (
-              <MiniBarChart items={chartItems} ariaLabel="Word count by agent for the latest run" />
-            ) : isManualRecommendation ? (
-              <p className="agent-latest-empty">Manual recommendation - no AI agent output chart.</p>
-            ) : (
-              <p className="agent-latest-empty">Run a scenario to generate chart data.</p>
-            )}
-          </div>
         </article>
       </div>
+
+      <section className="sa-panel" style={{ marginTop: "20px", textAlign: "left" }}>
+        <div className="sa-panel-head">
+          <div>
+            <p className="sa-panel-eyebrow">LATEST OUTPUT</p>
+            <h3 className="sa-panel-title">{active.name} result</h3>
+          </div>
+          {latestAgentOutput ? (
+            <span className="sa-pill sa-pill--neutral">{wordCount(latestAgentOutput.analysis)} words</span>
+          ) : null}
+        </div>
+        {latestAgentOutput ? (
+          <p className="agent-latest-text" style={{ margin: 0, textAlign: "left", lineHeight: 1.65 }}>
+            {cleanText(latestAgentOutput.analysis)}
+          </p>
+        ) : isManualRecommendation ? (
+          <p className="agent-latest-empty">
+            Manual recommendation: this result was published by an administrator, so AI agent outputs are not shown.
+          </p>
+        ) : (
+          <p className="agent-latest-empty">
+            No run output yet. Submit a scenario in Workspace to see this agent&apos;s real output here.
+          </p>
+        )}
+      </section>
     </motion.div>
   );
 }
 
 export default App;
+

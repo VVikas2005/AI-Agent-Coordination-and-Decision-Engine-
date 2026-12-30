@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable
+
+import httpx
 
 from db.mongo import StorageError
 from db.repository import scenario_runs
@@ -25,6 +29,76 @@ def _search_approved_decisions(
         limit=limit,
         user_id=user_id,
     )
+
+
+def _web_search(
+    *, query: str, limit: int = 5
+) -> list[dict[str, Any]]:
+    """Retrieve real external web results via Tavily (if configured) or DuckDuckGo."""
+    q = (query or "").strip()[:400]
+    if not q:
+        return []
+    retrieved_at = datetime.now(timezone.utc).isoformat()
+    tavily_key = (os.getenv("TAVILY_API_KEY") or "").strip()
+    if tavily_key:
+        try:
+            resp = httpx.post(
+                "https://api.tavily.com/search",
+                json={"api_key": tavily_key, "query": q, "max_results": limit},
+                timeout=12.0,
+            )
+            if resp.status_code == 200:
+                results = resp.json().get("results") or []
+                return [
+                    {
+                        "title": item.get("title") or "Untitled source",
+                        "url": item.get("url") or "",
+                        "snippet": item.get("content") or "",
+                        "publisher": (item.get("url") or "").split("/")[2] if item.get("url") else "Web",
+                        "retrieved_at": retrieved_at,
+                        "origin": "external retrieved source",
+                    }
+                    for item in results[:limit]
+                    if item.get("url")
+                ]
+        except Exception as exc:
+            logger.warning("Tavily search failed, falling back to DuckDuckGo: %s", exc)
+
+    try:
+        resp = httpx.get(
+            "https://api.duckduckgo.com/",
+            params={"q": q, "format": "json", "no_html": 1, "skip_disambig": 1},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+        items: list[dict[str, Any]] = []
+        if data.get("AbstractURL") and data.get("AbstractText"):
+            items.append({
+                "title": data.get("Heading") or q,
+                "url": data["AbstractURL"],
+                "snippet": data["AbstractText"],
+                "publisher": data.get("AbstractSource") or "DuckDuckGo",
+                "retrieved_at": retrieved_at,
+                "origin": "external retrieved source",
+            })
+        for topic in data.get("RelatedTopics") or []:
+            if len(items) >= limit:
+                break
+            if isinstance(topic, dict) and topic.get("FirstURL") and topic.get("Text"):
+                items.append({
+                    "title": topic["Text"].split(" - ")[0][:120],
+                    "url": topic["FirstURL"],
+                    "snippet": topic["Text"],
+                    "publisher": "DuckDuckGo",
+                    "retrieved_at": retrieved_at,
+                    "origin": "external retrieved source",
+                })
+        return items[:limit]
+    except Exception as exc:
+        logger.warning("DuckDuckGo search failed: %s", exc)
+        return []
 
 
 @dataclass(frozen=True)
@@ -54,6 +128,15 @@ _SPECS = (
         allowed_agents=frozenset({"research"}),
         func=_search_approved_decisions,
     ),
+    ToolSpec(
+        name="web_search",
+        description=(
+            "Search external web sources for up-to-date facts, reports, and documentation. "
+            "Returns real URLs, titles, snippets, and retrieval timestamps."
+        ),
+        allowed_agents=frozenset({"research"}),
+        func=_web_search,
+    ),
 )
 _REGISTRY = {spec.name: spec for spec in _SPECS}
 
@@ -78,6 +161,21 @@ def call_tool(agent_id: str, name: str, **kwargs: Any) -> ToolCallResult:
         return _failure("unknown", agent_id, "Unknown tool.", started)
     if agent_id not in spec.allowed_agents:
         return _failure(name, agent_id, "Agent is not authorized for this tool.", started)
+
+    if name == "web_search":
+        query = kwargs.get("query")
+        if not isinstance(query, str) or not query.strip():
+            return _failure(name, agent_id, "Invalid tool arguments.", started)
+        limit = kwargs.get("limit", 5)
+        try:
+            data = spec.func(query=query.strip()[:400], limit=limit)
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            logger.info("Tool executed: agent=%s tool=%s duration_ms=%s", agent_id, name, duration_ms)
+            return ToolCallResult(tool_name=name, success=True, data=data, duration_ms=duration_ms)
+        except Exception as exc:
+            logger.warning("Tool failed: agent=%s tool=%s error=%s", agent_id, name, exc)
+            return _failure(name, agent_id, "External web search failed.", started)
+
     if set(kwargs) != {"scenario", "user_id"}:
         return _failure(name, agent_id, "Invalid tool arguments.", started)
 

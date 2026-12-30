@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "framer-motion";
+﻿import { motion, useReducedMotion } from "framer-motion";
 import "./AuthHero.css";
 
 const CORE = { x: 260, y: 218 };
@@ -102,18 +102,18 @@ function MultiAgentIllustration({ reducedMotion }) {
       >
         <defs>
           <linearGradient id="auHeroOrbit" x1="40" y1="80" x2="470" y2="360" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#7fd1ae" stopOpacity="0.05" />
-            <stop offset="0.45" stopColor="#9ce8c4" stopOpacity="0.52" />
-            <stop offset="1" stopColor="#3d8565" stopOpacity="0.08" />
+            <stop stopColor="#7C88F0" stopOpacity="0.05" />
+            <stop offset="0.45" stopColor="#A5AEF6" stopOpacity="0.52" />
+            <stop offset="1" stopColor="#4652C4" stopOpacity="0.08" />
           </linearGradient>
           <linearGradient id="auHeroLink" x1="260" y1="218" x2="390" y2="340" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#c8f7e2" stopOpacity="0.62" />
-            <stop offset="1" stopColor="#68bd96" stopOpacity="0.18" />
+            <stop stopColor="#EEF0FF" stopOpacity="0.62" />
+            <stop offset="1" stopColor="#5965D8" stopOpacity="0.18" />
           </linearGradient>
           <linearGradient id="auHeroPerimeter" x1="128" y1="62" x2="392" y2="336" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#7fd1ae" stopOpacity="0.28" />
-            <stop offset="0.5" stopColor="#d6f8e7" stopOpacity="0.42" />
-            <stop offset="1" stopColor="#7fd1ae" stopOpacity="0.24" />
+            <stop stopColor="#7C88F0" stopOpacity="0.28" />
+            <stop offset="0.5" stopColor="#EEF0FF" stopOpacity="0.42" />
+            <stop offset="1" stopColor="#7C88F0" stopOpacity="0.24" />
           </linearGradient>
           <filter id="auHeroGlow" x="-60%" y="-60%" width="220%" height="220%">
             <feGaussianBlur stdDeviation="3.2" result="blur" />
@@ -148,7 +148,7 @@ function MultiAgentIllustration({ reducedMotion }) {
           cx="260"
           cy="218"
           r="112"
-          stroke="#a4dec8"
+          stroke="#D9DEFA"
           strokeOpacity="0.12"
           strokeDasharray="2 7"
         />
@@ -159,7 +159,7 @@ function MultiAgentIllustration({ reducedMotion }) {
           rx="222"
           ry="92"
           transform="rotate(-18 260 218)"
-          stroke="#c8f7e2"
+          stroke="#EEF0FF"
           strokeOpacity="0.48"
           strokeWidth="1.35"
           strokeDasharray="54 420 22 420"
@@ -189,7 +189,7 @@ function MultiAgentIllustration({ reducedMotion }) {
               stroke="url(#auHeroLink)"
               strokeWidth="1.2"
             />
-            <circle cx={node.x} cy={node.y} r="3.4" fill="#b8f3d7" filter="url(#auHeroGlow)" />
+            <circle cx={node.x} cy={node.y} r="3.4" fill="#7C88F0" filter="url(#auHeroGlow)" />
           </g>
         ))}
 
@@ -199,7 +199,7 @@ function MultiAgentIllustration({ reducedMotion }) {
             <motion.circle
               key={`pulse-${node.id}`}
               r="2.4"
-              fill="#d9ffec"
+              fill="#EEF0FF"
               filter="url(#auHeroGlow)"
               initial={{ cx: CORE.x, cy: CORE.y, opacity: 0 }}
               animate={{
@@ -274,7 +274,7 @@ function MultiAgentIllustration({ reducedMotion }) {
   );
 }
 
-export default function AuthHero({ onBack }) {
+export default function AuthHero({ onBack, theme = "dark", onToggleTheme }) {
   const reducedMotion = useReducedMotion();
   const reveal = (delay) =>
     reducedMotion
@@ -284,11 +284,40 @@ export default function AuthHero({ onBack }) {
   return (
     <aside className="au-brand">
       <div className="au-brand-head">
-        {onBack && (
+        <div className="au-brand-head-actions">
+          {onBack && (
           <button type="button" className="au-back" onClick={onBack}>
             <span aria-hidden="true">←</span> Back to overview
           </button>
-        )}
+          )}
+          {onToggleTheme && (
+            <button
+              type="button"
+              className="au-theme-btn"
+              onClick={onToggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
+            >
+              {theme === "dark" ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2" />
+                  <path d="M12 20v2" />
+                  <path d="m4.93 4.93 1.41 1.41" />
+                  <path d="m17.66 17.66 1.41 1.41" />
+                  <path d="M2 12h2" />
+                  <path d="M20 12h2" />
+                  <path d="m6.34 17.66-1.41 1.41" />
+                  <path d="m19.07 4.93-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              )}
+            </button>
+          )}
+        </div>
         <BrandMark />
       </div>
 
@@ -323,3 +352,4 @@ export default function AuthHero({ onBack }) {
     </aside>
   );
 }
+

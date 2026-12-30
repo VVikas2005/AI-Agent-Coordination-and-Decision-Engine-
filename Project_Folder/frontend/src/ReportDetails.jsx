@@ -24,7 +24,14 @@ export default function ReportDetails({ result }) {
 
   const scenarioUnderstanding = report.scenario_understanding || planning.scenario_summary || report.executive_summary;
   const problem = report.problem_identification || analysis.problem_statement || planning.problem_statement || planning.objective;
-  const rootCauses = report.root_cause_analysis?.length ? report.root_cause_analysis : (analysis.root_causes || []);
+  const isEmptyRoot = (v) => /^(none|n\/a|na|unknown|not applicable|null|-)\.?$/i.test(String(v || "").trim());
+  const rawRootCauses = [
+    ...(Array.isArray(report.root_cause_analysis) ? report.root_cause_analysis : []),
+    ...(Array.isArray(analysis.root_causes) ? analysis.root_causes : []),
+  ];
+  const rootCauses = Array.from(
+    new Set(rawRootCauses.map((item) => String(item || "").trim()).filter((item) => item && !isEmptyRoot(item)))
+  );
   const immediateRisks = report.immediate_risks?.length ? report.immediate_risks : (analysis.immediate_risks || []);
   const longTermRisks = report.long_term_risks?.length ? report.long_term_risks : (analysis.long_term_risks || []);
 

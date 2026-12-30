@@ -98,7 +98,7 @@ function GoogleGlyph() {
   );
 }
 
-function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
+function AuthPanel({ onAuthenticated, initialMessage = "", onBack, theme = "dark", onToggleTheme }) {
   const [view, setView] = useState("login");
   const [accountType, setAccountType] = useState("user");
   const [username, setUsername] = useState("");
@@ -374,8 +374,8 @@ function AuthPanel({ onAuthenticated, initialMessage = "", onBack }) {
       : "Sign in";
 
   return (
-    <div className="auth-shell">
-      <AuthHero onBack={onBack} />
+    <div className="auth-shell" data-theme={theme}>
+      <AuthHero onBack={onBack} theme={theme} onToggleTheme={onToggleTheme} />
 
       <main className="au-panel">
         <section className="au-card" key={view}>

@@ -2,7 +2,8 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any, Protocol
+import time
+from typing import Any, Callable, Protocol
 
 from backend.agents.roles import AGENT_ROLES, AgentRole
 from backend.api.schemas.scenarios import (

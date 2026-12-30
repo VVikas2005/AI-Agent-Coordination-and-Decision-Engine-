@@ -32,7 +32,7 @@ const ACTION_LABELS = {
   manual: "Manual override",
 };
 
-function AdminDashboard({ token, currentUser, onLogout }) {
+function AdminDashboard({ token, currentUser, onLogout, theme = "dark", onToggleTheme }) {
   const [activeTab, setActiveTab] = useState("queue");
   const [reviews, setReviews] = useState([]);
   const [historyReviews, setHistoryReviews] = useState([]);
@@ -175,7 +175,7 @@ function AdminDashboard({ token, currentUser, onLogout }) {
   }
 
   return (
-    <div className="app ws-shell">
+    <div className="app ws-shell" data-theme={theme}>
       <header className="topbar topbar-nav">
         <a className="brand" href="#" aria-label="CogniDecision home">
           <span className="brand-mark" aria-hidden="true">
@@ -219,6 +219,16 @@ function AdminDashboard({ token, currentUser, onLogout }) {
           </button>
         </nav>
         <div className="topbar-actions">
+          {onToggleTheme && (
+            <button
+              className="logout-button"
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {theme === "dark" ? "Light mode" : "Dark mode"}
+            </button>
+          )}
           <span className="signed-in-user" title={currentUser.username}>
             {currentUser.username}
           </span>

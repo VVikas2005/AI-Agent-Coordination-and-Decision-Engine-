@@ -1,5 +1,5 @@
-/* ==========================================================================
-   Workspace redesign — dark decision-intelligence shell.
+﻿/* ==========================================================================
+   Workspace redesign â€” dark decision-intelligence shell.
    Every rule is scoped under .ws-shell, covering both user pages (Workspace,
    Agents, History, Quality) and admin governance pages.
    ========================================================================== */
@@ -8,32 +8,31 @@
   width: 100%;
   max-width: 100%;
   overflow-x: hidden;
-  --ws-bg: #0b1913;
-  --ws-nav: #10221a;
-  --ws-card: #15291f;
-  --ws-elevated: #1b3226;
-  --ws-mint: #a6dcc0;
-  --ws-sage: #76a88f;
-  --ws-gold: #d7b16d;
-  --ws-text: #f2f7f2;
-  --ws-muted: #a3b5aa;
-  --ws-border: rgba(166, 220, 192, 0.15);
-  --ws-border-strong: rgba(166, 220, 192, 0.3);
-  --ws-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --ws-bg: #111827;
+  --ws-nav: #141C2B;
+  --ws-card: #1A2232;
+  --ws-elevated: #1F2937;
+  --ws-mint: #7C88F0;
+  --ws-sage: #A3ACF7;
+  --ws-gold: #F4C56A;
+  --ws-text: #F3F4F6;
+  --ws-muted: #C7D0DD;
+  --ws-border: rgba(124, 136, 240, 0.14);
+  --ws-border-strong: rgba(124, 136, 240, 0.28);
+  --ws-display: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ws-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
 
   color: var(--ws-muted);
   color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   background:
-    radial-gradient(90% 48% at 82% 2%, rgba(166, 220, 192, 0.09), transparent 60%),
-    radial-gradient(70% 38% at 6% 14%, rgba(118, 168, 143, 0.08), transparent 60%),
-    radial-gradient(60% 40% at 50% 100%, rgba(215, 177, 109, 0.03), transparent 65%),
+    radial-gradient(90% 48% at 82% 2%, rgba(124, 136, 240, 0.10), transparent 60%),
+    radial-gradient(70% 38% at 6% 14%, rgba(124, 136, 240, 0.06), transparent 60%),
     var(--ws-bg);
 }
 
 .ws-shell ::selection {
-  background: rgba(166, 220, 192, 0.28);
+  background: rgba(89, 101, 216, 0.22);
   color: var(--ws-text);
 }
 
@@ -68,20 +67,20 @@
 .ws-shell .topbar-nav {
   min-height: 74px;
   gap: 20px;
-  background: rgba(16, 34, 26, 0.86);
+  background: var(--ws-surface-elev);
   border-bottom: 1px solid var(--ws-border);
-  box-shadow: 0 12px 34px rgba(4, 12, 8, 0.28), inset 0 -1px 0 rgba(166, 220, 192, 0.04);
+  box-shadow: 0 12px 34px rgba(16, 24, 40, 0.18), inset 0 -1px 0 rgba(89, 101, 216, 0.04);
   backdrop-filter: blur(18px);
 }
 
 .ws-shell .brand-mark {
   width: 38px;
   height: 38px;
-  border-color: rgba(166, 220, 192, 0.38);
+  border-color: rgba(89, 101, 216, 0.30);
   border-radius: 10px 10px 10px 3px;
   color: var(--ws-mint);
-  background: linear-gradient(150deg, rgba(166, 220, 192, 0.14), rgba(118, 168, 143, 0.04));
-  box-shadow: inset 0 1px 0 rgba(242, 247, 242, 0.08);
+  background: linear-gradient(150deg, rgba(89, 101, 216, 0.12), rgba(89, 101, 216, 0.04));
+  box-shadow: inset 0 1px 0 rgba(31, 41, 55, 0.08);
 }
 
 .ws-shell .brand-name strong {
@@ -112,15 +111,15 @@
 
 .ws-shell .app-nav-link:hover {
   color: var(--ws-text);
-  background: rgba(166, 220, 192, 0.07);
-  border-color: rgba(166, 220, 192, 0.14);
+  background: rgba(89, 101, 216, 0.06);
+  border-color: rgba(89, 101, 216, 0.12);
 }
 
 .ws-shell .app-nav-link.is-active {
   color: var(--ws-text);
-  background: linear-gradient(180deg, rgba(166, 220, 192, 0.13), rgba(166, 220, 192, 0.06));
-  border-color: rgba(166, 220, 192, 0.28);
-  box-shadow: inset 0 -2px 0 var(--ws-mint), inset 0 1px 0 rgba(242, 247, 242, 0.06);
+  background: linear-gradient(180deg, rgba(89, 101, 216, 0.10), rgba(89, 101, 216, 0.04));
+  border-color: rgba(89, 101, 216, 0.22);
+  box-shadow: inset 0 -2px 0 var(--ws-mint), inset 0 1px 0 rgba(31, 41, 55, 0.06);
 }
 
 .ws-shell .app-nav-link.is-active .app-nav-icon {
@@ -135,7 +134,7 @@
 
 .ws-shell .app-nav-count {
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.12);
+  background: rgba(89, 101, 216, 0.10);
   font-family: var(--ws-mono);
   font-size: 9.5px;
   font-variant-numeric: tabular-nums;
@@ -156,7 +155,7 @@
 
 .ws-shell .connection-status--online .status-dot {
   background: var(--ws-mint);
-  box-shadow: 0 0 0 4px rgba(166, 220, 192, 0.12);
+  box-shadow: 0 0 0 4px rgba(89, 101, 216, 0.10);
 }
 
 .ws-shell .connection-status--offline .status-dot {
@@ -168,7 +167,7 @@
   border-color: var(--ws-border);
   border-radius: 8px;
   color: var(--ws-text);
-  background: rgba(166, 220, 192, 0.05);
+  background: rgba(89, 101, 216, 0.05);
   font-size: 11.5px;
 }
 
@@ -187,7 +186,7 @@
 }
 
 .ws-shell .logout-button:hover {
-  background: rgba(166, 220, 192, 0.11);
+  background: rgba(89, 101, 216, 0.10);
   border-color: var(--ws-mint);
 }
 
@@ -224,7 +223,7 @@
 
 .ws-shell .ws-hero-copy h1 span {
   font-style: italic;
-  background: linear-gradient(100deg, #d3f6e5, var(--ws-mint) 52%, var(--ws-sage));
+  background: linear-gradient(100deg, #EEF0FF, var(--ws-mint) 52%, var(--ws-sage));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -243,9 +242,9 @@
   border: 1px solid var(--ws-border);
   border-radius: 14px;
   background:
-    radial-gradient(120% 120% at 100% 0%, rgba(166, 220, 192, 0.1), transparent 62%),
-    linear-gradient(160deg, rgba(27, 50, 38, 0.94), rgba(21, 41, 31, 0.94));
-  box-shadow: 0 18px 44px rgba(3, 10, 7, 0.28), inset 0 1px 0 rgba(242, 247, 242, 0.05);
+    radial-gradient(120% 120% at 100% 0%, rgba(89, 101, 216, 0.08), transparent 62%),
+    linear-gradient(160deg, var(--ws-surface-soft), var(--ws-surface-elev));
+  box-shadow: 0 18px 44px rgba(16, 24, 40, 0.28), inset 0 1px 0 rgba(31, 41, 55, 0.05);
   backdrop-filter: blur(12px);
 }
 
@@ -333,9 +332,9 @@
   border: 1px solid var(--ws-border);
   border-radius: 14px;
   background:
-    radial-gradient(110% 70% at 100% 0%, rgba(166, 220, 192, 0.055), transparent 58%),
-    rgba(21, 41, 31, 0.92);
-  box-shadow: 0 22px 56px rgba(3, 10, 7, 0.32), inset 0 1px 0 rgba(242, 247, 242, 0.045);
+    radial-gradient(110% 70% at 100% 0%, rgba(89, 101, 216, 0.05), transparent 58%),
+    var(--ws-surface-elev);
+  box-shadow: 0 22px 56px rgba(16, 24, 40, 0.32), inset 0 1px 0 rgba(31, 41, 55, 0.045);
   backdrop-filter: blur(14px);
 }
 
@@ -357,10 +356,10 @@
 .ws-shell .panel-heading-icon {
   width: 36px;
   height: 36px;
-  border: 1px solid rgba(166, 220, 192, 0.22);
+  border: 1px solid rgba(89, 101, 216, 0.18);
   border-radius: 9px;
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.08);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .panel-heading h2 {
@@ -391,7 +390,7 @@
   border: 1px solid var(--ws-border);
   border-radius: 7px;
   color: var(--ws-sage);
-  background: rgba(27, 50, 38, 0.7);
+  background: var(--ws-surface-soft);
   font-family: var(--ws-mono);
   font-size: 9px;
 }
@@ -421,7 +420,7 @@
   border: 1px solid var(--ws-border);
   border-radius: 8px;
   color: var(--ws-muted);
-  background: rgba(27, 50, 38, 0.55);
+  background: var(--ws-surface-soft);
   font-size: 11.5px;
   font-weight: 500;
   transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease, transform 0.2s ease;
@@ -435,15 +434,15 @@
 .ws-shell .template-chip:hover:not(:disabled) {
   border-color: var(--ws-border-strong);
   color: var(--ws-text);
-  background: rgba(166, 220, 192, 0.08);
+  background: rgba(89, 101, 216, 0.08);
   transform: translateY(-1px);
 }
 
 .ws-shell .template-chip.is-active {
-  border-color: rgba(166, 220, 192, 0.6);
-  color: #0b1f17;
-  background: linear-gradient(180deg, #b9ebd3, #8ecfb0);
-  box-shadow: 0 6px 18px rgba(166, 220, 192, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  border-color: rgba(89, 101, 216, 0.5);
+  color: #1F2937;
+  background: linear-gradient(180deg, #E5E7EB, #98A2B3);
+  box-shadow: 0 6px 18px rgba(89, 101, 216, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   font-weight: 600;
 }
 
@@ -456,14 +455,14 @@
   border: 1px solid var(--ws-border);
   border-radius: 11px;
   background:
-    linear-gradient(180deg, rgba(27, 50, 38, 0.72), rgba(21, 41, 31, 0.66));
-  box-shadow: inset 0 1px 0 rgba(242, 247, 242, 0.035);
+    linear-gradient(180deg, var(--ws-surface-soft), var(--ws-surface-elev));
+  box-shadow: inset 0 1px 0 rgba(31, 41, 55, 0.035);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .ws-shell .ws-editor:focus-within {
-  border-color: rgba(166, 220, 192, 0.42);
-  box-shadow: 0 0 0 3px rgba(166, 220, 192, 0.07), inset 0 1px 0 rgba(242, 247, 242, 0.05);
+  border-color: rgba(89, 101, 216, 0.34);
+  box-shadow: 0 0 0 3px rgba(89, 101, 216, 0.06), inset 0 1px 0 rgba(31, 41, 55, 0.05);
 }
 
 .ws-shell .ws-editor-bar {
@@ -495,28 +494,28 @@
 .ws-shell .scenario-panel textarea {
   min-height: 206px;
   padding: 13px 14px;
-  border: 1px solid rgba(166, 220, 192, 0.14);
+  border: 1px solid rgba(89, 101, 216, 0.12);
   border-radius: 8px;
   color: var(--ws-text);
-  background: rgba(11, 25, 19, 0.72);
+  background: var(--ws-surface-sunk);
   font-size: 12.5px;
   line-height: 1.7;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
 .ws-shell .scenario-panel textarea::placeholder {
-  color: rgba(163, 181, 170, 0.58);
+  color: #667085;
 }
 
 .ws-shell .scenario-panel textarea:focus {
   border-color: var(--ws-mint);
-  background: rgba(11, 25, 19, 0.92);
-  box-shadow: 0 0 0 3px rgba(166, 220, 192, 0.1);
+  background: var(--ws-surface-sunk);
+  box-shadow: 0 0 0 3px rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .scenario-panel textarea:disabled {
   color: var(--ws-muted);
-  background: rgba(11, 25, 19, 0.45);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .enhance-row {
@@ -527,10 +526,10 @@
   min-height: 33px;
   padding: 0 12px;
   gap: 7px;
-  border: 1px solid rgba(166, 220, 192, 0.28);
+  border: 1px solid rgba(89, 101, 216, 0.22);
   border-radius: 7px;
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.07);
+  background: rgba(89, 101, 216, 0.06);
   font-size: 11.5px;
   font-weight: 600;
   transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
@@ -538,7 +537,7 @@
 
 .ws-shell .enhance-button:hover:not(:disabled) {
   border-color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.13);
+  background: rgba(89, 101, 216, 0.10);
   transform: translateY(-1px);
 }
 
@@ -565,14 +564,14 @@
   border: 1px solid var(--ws-border);
   border-radius: 5px;
   color: var(--ws-muted);
-  background: rgba(11, 25, 19, 0.6);
+  background: var(--ws-surface-sunk);
   font-family: var(--ws-mono);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
 }
 
 .ws-shell .char-counter.is-near-limit {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.35);
   background: rgba(226, 133, 122, 0.1);
 }
@@ -585,11 +584,11 @@
   min-height: 50px;
   margin-top: 16px;
   padding: 0 18px;
-  border: 1px solid rgba(242, 247, 242, 0.24);
+  border: 1px solid rgba(31, 41, 55, 0.24);
   border-radius: 9px;
-  color: #082017;
-  background: linear-gradient(180deg, #bdf0d7 0%, #95d6b6 55%, #76b795 100%);
-  box-shadow: 0 12px 30px rgba(118, 168, 143, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  color: #1F2937;
+  background: linear-gradient(180deg, #E5E7EB 0%, #E5E7EB 55%, #98A2B3 100%);
+  box-shadow: 0 12px 30px rgba(89, 101, 216, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -599,13 +598,13 @@
 .ws-shell .submit-button:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.05);
-  box-shadow: 0 16px 36px rgba(118, 168, 143, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 16px 36px rgba(89, 101, 216, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 .ws-shell .submit-button:disabled {
   color: var(--ws-muted);
   border-color: var(--ws-border);
-  background: rgba(118, 168, 143, 0.13);
+  background: rgba(89, 101, 216, 0.13);
   box-shadow: none;
   opacity: 0.72;
 }
@@ -623,12 +622,12 @@
 }
 
 .ws-shell .button-spinner {
-  border-color: rgba(8, 32, 23, 0.25);
-  border-top-color: #082017;
+  border-color: rgba(31, 41, 55, 0.25);
+  border-top-color: #1F2937;
 }
 
 .ws-shell .submit-button:has(.button-spinner) .button-spinner {
-  border-color: rgba(163, 181, 170, 0.25);
+  border-color: #667085;
   border-top-color: var(--ws-mint);
 }
 
@@ -656,37 +655,37 @@
 
 .ws-shell .ws-core-orbit {
   fill: none;
-  stroke: rgba(166, 220, 192, 0.28);
+  stroke: rgba(89, 101, 216, 0.22);
   stroke-width: 1;
 }
 
 .ws-shell .ws-core-orbit-arc {
   fill: none;
-  stroke: rgba(166, 220, 192, 0.6);
+  stroke: rgba(89, 101, 216, 0.5);
   stroke-width: 1.4;
   stroke-linecap: round;
 }
 
 .ws-shell .ws-core-ring {
-  fill: rgba(166, 220, 192, 0.025);
-  stroke: rgba(166, 220, 192, 0.22);
+  fill: rgba(89, 101, 216, 0.025);
+  stroke: rgba(89, 101, 216, 0.18);
   stroke-width: 1;
 }
 
 .ws-shell .ws-core-pentagon {
-  fill: rgba(166, 220, 192, 0.04);
-  stroke: rgba(166, 220, 192, 0.22);
+  fill: rgba(89, 101, 216, 0.04);
+  stroke: rgba(89, 101, 216, 0.18);
   stroke-width: 0.9;
 }
 
 .ws-shell .ws-core-spoke {
-  stroke: rgba(166, 220, 192, 0.24);
+  stroke: rgba(89, 101, 216, 0.24);
   stroke-width: 1;
 }
 
 .ws-shell .ws-core-node {
   fill: var(--ws-mint);
-  stroke: rgba(11, 25, 19, 0.9);
+  stroke: var(--ws-surface-sunk);
   stroke-width: 1.5;
 }
 
@@ -695,33 +694,33 @@
 }
 
 .ws-shell .ws-core-halo {
-  fill: rgba(166, 220, 192, 0.07);
-  stroke: rgba(166, 220, 192, 0.32);
+  fill: rgba(89, 101, 216, 0.06);
+  stroke: rgba(89, 101, 216, 0.28);
   stroke-width: 1;
 }
 
 .ws-shell .ws-core-gem {
-  fill: #a6dcc0;
-  stroke: rgba(242, 247, 242, 0.35);
+  fill: #5965D8;
+  stroke: rgba(31, 41, 55, 0.35);
   stroke-width: 0.8;
 }
 
 .ws-shell .ws-core-gem-inner {
-  fill: #0b1913;
+  fill: #FFFFFF;
   opacity: 0.65;
 }
 
 .ws-shell .ws-core-center-dot {
-  fill: #d3f6e5;
+  fill: #EEF0FF;
 }
 
 .ws-shell .ws-core.is-live .ws-core-halo {
-  fill: rgba(166, 220, 192, 0.13);
-  stroke: rgba(166, 220, 192, 0.55);
+  fill: rgba(89, 101, 216, 0.10);
+  stroke: rgba(89, 101, 216, 0.55);
 }
 
 .ws-shell .ws-core.is-live .ws-core-node {
-  fill: #d3f6e5;
+  fill: #EEF0FF;
 }
 
 .ws-shell .ws-core-caption {
@@ -741,9 +740,9 @@
   border: 1px solid var(--ws-border);
   border-radius: 11px;
   background:
-    radial-gradient(85% 70% at 50% 0%, rgba(166, 220, 192, 0.065), transparent 62%),
-    rgba(11, 25, 19, 0.55);
-  box-shadow: inset 0 1px 0 rgba(242, 247, 242, 0.035);
+    radial-gradient(85% 70% at 50% 0%, rgba(89, 101, 216, 0.065), transparent 62%),
+    var(--ws-surface-sunk);
+  box-shadow: inset 0 1px 0 rgba(31, 41, 55, 0.035);
 }
 
 .ws-shell .ws-pipeline-wrap--compact {
@@ -767,7 +766,7 @@
   border: 1px solid var(--ws-border);
   border-radius: 999px;
   color: var(--ws-muted);
-  background: rgba(21, 41, 31, 0.8);
+  background: var(--ws-surface-elev);
   font-family: var(--ws-mono);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
@@ -782,7 +781,7 @@
 
 .ws-shell .ws-pipeline-status.is-live {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.35);
+  border-color: rgba(89, 101, 216, 0.35);
 }
 
 .ws-shell .ws-pipeline-status.is-live .ws-pipeline-status-dot {
@@ -792,7 +791,7 @@
 
 .ws-shell .ws-pipeline-status.is-done {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.35);
+  border-color: rgba(89, 101, 216, 0.35);
 }
 
 .ws-shell .ws-pipeline-status.is-done .ws-pipeline-status-dot {
@@ -800,7 +799,7 @@
 }
 
 .ws-shell .ws-pipeline-status.is-failed {
-  color: #f4b0a6;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.38);
 }
 
@@ -818,7 +817,7 @@
   width: 1px;
   height: 14px;
   margin-top: -2px;
-  background: linear-gradient(180deg, rgba(166, 220, 192, 0.45), rgba(166, 220, 192, 0.06));
+  background: linear-gradient(180deg, rgba(89, 101, 216, 0.45), rgba(89, 101, 216, 0.04));
 }
 
 .ws-shell .ws-pipeline {
@@ -856,13 +855,13 @@
 }
 
 .ws-shell .ws-stage-btn:hover {
-  background: rgba(166, 220, 192, 0.05);
-  border-color: rgba(166, 220, 192, 0.14);
+  background: rgba(89, 101, 216, 0.05);
+  border-color: rgba(89, 101, 216, 0.12);
 }
 
 .ws-shell .ws-stage.is-focused .ws-stage-btn {
-  background: rgba(166, 220, 192, 0.07);
-  border-color: rgba(166, 220, 192, 0.24);
+  background: rgba(89, 101, 216, 0.06);
+  border-color: rgba(89, 101, 216, 0.24);
 }
 
 .ws-shell .ws-stage.is-decision .ws-stage-node {
@@ -885,11 +884,11 @@
   height: 36px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(163, 181, 170, 0.25);
+  border: 1px solid rgba(102, 112, 133, 0.25);
   border-radius: 9px;
   color: var(--ws-muted);
   background: var(--ws-elevated);
-  box-shadow: 0 4px 12px rgba(3, 10, 7, 0.25);
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.25);
   transition: border-color 0.25s ease, color 0.25s ease, background 0.25s ease;
 }
 
@@ -907,10 +906,10 @@
   right: calc(50% - 28px);
   z-index: 2;
   padding: 1px 4px;
-  border: 1px solid rgba(163, 181, 170, 0.22);
+  border: 1px solid rgba(102, 112, 133, 0.22);
   border-radius: 4px;
   color: var(--ws-sage);
-  background: #10221a;
+  background: #141C2B;
   font-family: var(--ws-mono);
   font-size: 8px;
   font-weight: 600;
@@ -925,11 +924,11 @@
   height: 1px;
   overflow: hidden;
   pointer-events: none;
-  background: rgba(163, 181, 170, 0.2);
+  background: rgba(102, 112, 133, 0.2);
 }
 
 .ws-shell .ws-stage-connector.is-completed {
-  background: rgba(166, 220, 192, 0.5);
+  background: rgba(89, 101, 216, 0.5);
 }
 
 .ws-shell .ws-stage-connector.is-failed {
@@ -961,7 +960,7 @@
 }
 
 .ws-shell .ws-stage-focus {
-  color: rgba(163, 181, 170, 0.66);
+  color: #667085;
   font-size: 9.5px;
   line-height: 1.35;
   max-width: 100%;
@@ -971,10 +970,10 @@
 .ws-shell .ws-stage-status {
   margin-top: 9px;
   padding: 2px 8px;
-  border: 1px solid rgba(163, 181, 170, 0.18);
+  border: 1px solid rgba(102, 112, 133, 0.18);
   border-radius: 999px;
   color: var(--ws-muted);
-  background: rgba(163, 181, 170, 0.06);
+  background: rgba(102, 112, 133, 0.06);
   font-family: var(--ws-mono);
   font-size: 8.5px;
   font-weight: 600;
@@ -984,14 +983,14 @@
 }
 
 .ws-shell .ws-stage.is-completed .ws-stage-node {
-  border-color: rgba(166, 220, 192, 0.55);
-  color: #0b1913;
-  background: linear-gradient(180deg, #b5e9cf, #87c8a8);
+  border-color: #4652C4;
+  color: #FFFFFF;
+  background: linear-gradient(180deg, #5965D8, #4652C4);
 }
 
 .ws-shell .ws-stage.is-completed .ws-stage-num {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.4);
+  border-color: rgba(89, 101, 216, 0.4);
 }
 
 .ws-shell .ws-stage.is-completed .ws-stage-copy strong {
@@ -1000,19 +999,19 @@
 
 .ws-shell .ws-stage.is-completed .ws-stage-status {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.32);
-  background: rgba(166, 220, 192, 0.1);
+  border-color: rgba(89, 101, 216, 0.28);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .ws-stage.is-completed .ws-stage-connector {
-  background: rgba(166, 220, 192, 0.5);
+  background: rgba(89, 101, 216, 0.5);
 }
 
 .ws-shell .ws-stage.is-running .ws-stage-node {
-  border-color: #d3f6e5;
-  color: #082017;
-  background: linear-gradient(180deg, #e2fbee, #b4e8ce);
-  box-shadow: 0 0 0 3px rgba(166, 220, 192, 0.16), 0 6px 18px rgba(166, 220, 192, 0.18);
+  border-color: #5965D8;
+  color: #1F2937;
+  background: #EEF0FF;
+  box-shadow: 0 0 0 3px rgba(89, 101, 216, 0.14), 0 6px 18px rgba(89, 101, 216, 0.16);
 }
 
 .ws-shell .ws-stage.is-running .ws-stage-copy strong {
@@ -1020,20 +1019,20 @@
 }
 
 .ws-shell .ws-stage.is-running .ws-stage-status {
-  color: #082017;
-  border-color: #b4e8ce;
-  background: #b4e8ce;
+  color: #1F2937;
+  border-color: #E5E7EB;
+  background: #E5E7EB;
 }
 
 .ws-shell .ws-stage.is-failed .ws-stage-node {
   border-color: rgba(226, 133, 122, 0.6);
-  color: #f4b0a6;
+  color: var(--ws-error-text, #B42318);
   background: rgba(226, 133, 122, 0.14);
 }
 
 .ws-shell .ws-stage.is-failed .ws-stage-copy strong,
 .ws-shell .ws-stage.is-failed .ws-stage-status {
-  color: #f4b0a6;
+  color: var(--ws-error-text, #B42318);
 }
 
 .ws-shell .ws-stage.is-failed .ws-stage-status {
@@ -1053,7 +1052,7 @@
   padding: 12px 14px;
   border: 1px solid var(--ws-border);
   border-radius: 9px;
-  background: rgba(11, 25, 19, 0.56);
+  background: var(--ws-surface-sunk);
   display: grid;
   gap: 6px;
 }
@@ -1067,10 +1066,10 @@
 
 .ws-shell .ws-stage-inspector-step {
   padding: 2px 6px;
-  border: 1px solid rgba(166, 220, 192, 0.25);
+  border: 1px solid rgba(89, 101, 216, 0.25);
   border-radius: 4px;
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.08);
+  background: rgba(89, 101, 216, 0.08);
   font-family: var(--ws-mono);
   font-size: 9px;
   font-weight: 600;
@@ -1085,10 +1084,10 @@
 .ws-shell .ws-stage-inspector-tag {
   margin-left: auto;
   padding: 2px 8px;
-  border: 1px solid rgba(163, 181, 170, 0.2);
+  border: 1px solid rgba(102, 112, 133, 0.2);
   border-radius: 999px;
   color: var(--ws-muted);
-  background: rgba(163, 181, 170, 0.07);
+  background: rgba(102, 112, 133, 0.07);
   font-family: var(--ws-mono);
   font-size: 8.5px;
   font-weight: 600;
@@ -1098,18 +1097,18 @@
 
 .ws-shell .ws-stage-inspector-tag.is-completed {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.34);
-  background: rgba(166, 220, 192, 0.1);
+  border-color: rgba(89, 101, 216, 0.34);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .ws-stage-inspector-tag.is-running {
-  color: #082017;
-  border-color: #b4e8ce;
-  background: #b4e8ce;
+  color: #1F2937;
+  border-color: #E5E7EB;
+  background: #E5E7EB;
 }
 
 .ws-shell .ws-stage-inspector-tag.is-failed {
-  color: #f4b0a6;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.38);
   background: rgba(226, 133, 122, 0.1);
 }
@@ -1139,7 +1138,7 @@
   padding: 16px;
   border: 1px solid var(--ws-border);
   border-radius: 10px;
-  background: rgba(27, 50, 38, 0.45);
+  background: var(--ws-surface-soft);
   display: grid;
   gap: 10px;
 }
@@ -1156,14 +1155,14 @@
   padding: 12px;
   border: 1px solid var(--ws-border);
   border-radius: 8px;
-  background: rgba(11, 25, 19, 0.42);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .ws-skeleton-block,
 .ws-shell .ws-skeleton-line {
   display: block;
   border-radius: 6px;
-  background: linear-gradient(90deg, rgba(166, 220, 192, 0.05) 25%, rgba(166, 220, 192, 0.13) 50%, rgba(166, 220, 192, 0.05) 75%);
+  background: linear-gradient(90deg, rgba(89, 101, 216, 0.05) 25%, rgba(89, 101, 216, 0.10) 50%, rgba(89, 101, 216, 0.05) 75%);
   background-size: 200% 100%;
   animation: wsShimmer 1.9s ease-in-out infinite;
 }
@@ -1261,7 +1260,7 @@
   width: 26px;
   height: 26px;
   margin: 2px 0 0;
-  border-color: rgba(166, 220, 192, 0.2);
+  border-color: rgba(89, 101, 216, 0.2);
   border-top-color: var(--ws-mint);
 }
 
@@ -1301,7 +1300,7 @@
 
 .ws-shell .error-mark {
   border-color: rgba(226, 133, 122, 0.45);
-  color: #f4b0a6;
+  color: var(--ws-error-text, #B42318);
   background: rgba(226, 133, 122, 0.14);
 }
 
@@ -1310,7 +1309,7 @@
 }
 
 .ws-shell .error-state p {
-  color: #e6b8b1;
+  color: var(--ws-error-text, #B42318);
   font-size: 12px;
 }
 
@@ -1381,7 +1380,7 @@
   padding: 11px 13px;
   border: 1px solid var(--ws-border);
   border-radius: 9px;
-  background: rgba(27, 50, 38, 0.72);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .ws-metric-label {
@@ -1403,7 +1402,7 @@
 .ws-shell .ws-metric-value.is-high,
 .ws-shell .ws-metric-value.is-elevated,
 .ws-shell .ws-metric-value.is-bad {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
 }
 
 .ws-shell .ws-metric-value.is-medium,
@@ -1420,7 +1419,7 @@
   padding: 12px 14px;
   border: 1px solid var(--ws-border);
   border-radius: 9px;
-  background: rgba(11, 25, 19, 0.5);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .ws-decision-summary p {
@@ -1444,13 +1443,13 @@
 
 .ws-shell .recommendation-card {
   padding: 18px 20px;
-  border: 1px solid rgba(166, 220, 192, 0.34);
+  border: 1px solid rgba(89, 101, 216, 0.34);
   border-left: 3px solid var(--ws-mint);
   border-radius: 10px;
   background:
-    radial-gradient(110% 100% at 0% 0%, rgba(166, 220, 192, 0.1), transparent 65%),
-    linear-gradient(160deg, rgba(27, 50, 38, 0.9), rgba(21, 41, 31, 0.9));
-  box-shadow: 0 14px 34px rgba(3, 10, 7, 0.24), inset 0 1px 0 rgba(242, 247, 242, 0.05);
+    radial-gradient(110% 100% at 0% 0%, rgba(89, 101, 216, 0.08), transparent 65%),
+    linear-gradient(160deg, var(--ws-surface-soft), var(--ws-surface-elev));
+  box-shadow: 0 14px 34px rgba(16, 24, 40, 0.24), inset 0 1px 0 rgba(31, 41, 55, 0.05);
 }
 
 .ws-shell .recommendation-card .result-label {
@@ -1481,7 +1480,7 @@
   border-color: var(--ws-border);
   border-radius: 999px;
   color: var(--ws-muted);
-  background: rgba(11, 25, 19, 0.55);
+  background: var(--ws-surface-sunk);
   font-family: var(--ws-mono);
   font-size: 9px;
   font-weight: 600;
@@ -1492,8 +1491,8 @@
 .ws-shell .report-badge--ok,
 .ws-shell .report-badge--high {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.32);
-  background: rgba(166, 220, 192, 0.1);
+  border-color: rgba(89, 101, 216, 0.28);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .report-badge--warn,
@@ -1505,7 +1504,7 @@
 
 .ws-shell .report-badge--low,
 .ws-shell .report-badge--bad {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.34);
   background: rgba(226, 133, 122, 0.09);
 }
@@ -1522,7 +1521,7 @@
   padding: 14px 15px;
   border: 1px solid var(--ws-border);
   border-radius: 10px;
-  background: rgba(27, 50, 38, 0.6);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .ws-executive-head {
@@ -1560,7 +1559,7 @@
   padding: 14px 16px;
   border: 1px solid rgba(215, 177, 109, 0.24);
   border-radius: 10px;
-  background: linear-gradient(120deg, rgba(215, 177, 109, 0.07), rgba(27, 50, 38, 0.55));
+  background: linear-gradient(120deg, rgba(215, 177, 109, 0.07), var(--ws-surface-soft));
   display: grid;
   gap: 8px;
 }
@@ -1602,7 +1601,7 @@
   padding: 12px 13px;
   border-color: var(--ws-border);
   border-radius: 8px;
-  background: rgba(11, 25, 19, 0.55);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .memory-reference-title {
@@ -1612,7 +1611,7 @@
 
 .ws-shell .memory-match-item {
   border-color: var(--ws-border);
-  background: rgba(27, 50, 38, 0.6);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .memory-match-id {
@@ -1630,7 +1629,7 @@
 .ws-shell .feedback-card {
   border-color: var(--ws-border);
   border-radius: 11px;
-  background: rgba(27, 50, 38, 0.58);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .evidence-head h3,
@@ -1649,10 +1648,10 @@
 
 .ws-shell .evidence-card {
   border-color: var(--ws-border);
-  background: rgba(11, 25, 19, 0.52);
+  background: var(--ws-surface-sunk);
 }
 
-.ws-shell .evidence-card--green { --evidence-tone: #a6dcc0; }
+.ws-shell .evidence-card--green { --evidence-tone: var(--ws-mint); background: var(--ws-surface-soft); border-color: var(--ws-border-strong); }
 .ws-shell .evidence-card--amber { --evidence-tone: #d7b16d; }
 .ws-shell .evidence-card--rose { --evidence-tone: #e89c90; }
 
@@ -1680,7 +1679,7 @@
 
 .ws-shell .report-block {
   border-color: var(--ws-border);
-  background: rgba(11, 25, 19, 0.52);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .report-details,
@@ -1754,7 +1753,7 @@
 
 .ws-shell .report-option {
   border-color: var(--ws-border);
-  background: rgba(11, 25, 19, 0.44);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .report-table th,
@@ -1763,7 +1762,7 @@
 }
 
 .ws-shell .report-table th {
-  background: rgba(27, 50, 38, 0.8);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .brief-export-btn,
@@ -1774,7 +1773,7 @@
   border-color: var(--ws-border);
   border-radius: 8px;
   color: var(--ws-text);
-  background: rgba(11, 25, 19, 0.58);
+  background: var(--ws-surface-sunk);
   font-size: 11px;
 }
 
@@ -1783,20 +1782,20 @@
 .ws-shell .feedback-save:hover:not(:disabled),
 .ws-shell .agent-output-toggle:hover {
   border-color: var(--ws-border-strong);
-  background: rgba(166, 220, 192, 0.1);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .feedback-btn.is-active {
-  color: #082017;
+  color: #1F2937;
   border-color: var(--ws-mint);
-  background: linear-gradient(180deg, #b5e9cf, #86c8a8);
+  background: linear-gradient(180deg, #E5E7EB, #98A2B3);
   box-shadow: none;
 }
 
 .ws-shell .feedback-saved,
 .ws-shell .brief-export-message {
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.1);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .brief-export-message {
@@ -1812,7 +1811,7 @@
 .ws-shell .feedback-select option {
   border-color: var(--ws-border);
   color: var(--ws-text);
-  background: rgba(11, 25, 19, 0.72);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .feedback-note:focus,
@@ -1841,13 +1840,13 @@
 .ws-shell .agent-tab {
   border-color: var(--ws-border);
   color: var(--ws-muted);
-  background: rgba(11, 25, 19, 0.5);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .agent-tab.is-active {
-  border-color: rgba(166, 220, 192, 0.45);
+  border-color: rgba(89, 101, 216, 0.45);
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.1);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .agent-tab-step,
@@ -1857,7 +1856,7 @@
 
 .ws-shell .agent-result {
   border-color: var(--ws-border);
-  background: rgba(11, 25, 19, 0.5);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .agent-result-title h4 {
@@ -1883,7 +1882,7 @@
 
 .ws-shell .intro h1 span {
   font-style: italic;
-  background: linear-gradient(100deg, #d3f6e5, var(--ws-mint) 52%, var(--ws-sage));
+  background: linear-gradient(100deg, #EEF0FF, var(--ws-mint) 52%, var(--ws-sage));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1901,9 +1900,9 @@
   border: 1px solid var(--ws-border);
   border-radius: 14px;
   background:
-    radial-gradient(120% 120% at 100% 0%, rgba(166, 220, 192, 0.08), transparent 62%),
-    linear-gradient(160deg, rgba(27, 50, 38, 0.94), rgba(21, 41, 31, 0.94));
-  box-shadow: 0 18px 44px rgba(3, 10, 7, 0.28), inset 0 1px 0 rgba(242, 247, 242, 0.05);
+    radial-gradient(120% 120% at 100% 0%, rgba(89, 101, 216, 0.08), transparent 62%),
+    linear-gradient(160deg, var(--ws-surface-soft), var(--ws-surface-elev));
+  box-shadow: 0 18px 44px rgba(16, 24, 40, 0.28), inset 0 1px 0 rgba(31, 41, 55, 0.05);
 }
 
 .ws-shell .intro-side-card strong {
@@ -1924,19 +1923,19 @@
 
 .ws-shell .agent-list-item {
   border: 1px solid var(--ws-border);
-  background: rgba(21, 41, 31, 0.88);
+  background: var(--ws-surface-elev);
   color: var(--ws-muted);
 }
 
 .ws-shell .agent-list-item:hover {
   border-color: var(--ws-border-strong);
-  background: rgba(27, 50, 38, 0.92);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .agent-list-item.is-active {
-  border-color: rgba(166, 220, 192, 0.55);
-  background: rgba(27, 50, 38, 0.96);
-  box-shadow: 0 10px 28px rgba(3, 10, 7, 0.28), inset 0 0 0 1px rgba(166, 220, 192, 0.28);
+  border-color: rgba(89, 101, 216, 0.55);
+  background: var(--ws-surface-soft);
+  box-shadow: 0 10px 28px rgba(16, 24, 40, 0.28), inset 0 0 0 1px rgba(89, 101, 216, 0.22);
 }
 
 .ws-shell .agent-list-item.is-decision {
@@ -1978,7 +1977,7 @@
 }
 
 .ws-shell .agent-list-bar {
-  background: rgba(166, 220, 192, 0.12);
+  background: rgba(89, 101, 216, 0.10);
 }
 
 .ws-shell .agent-list-bar > span {
@@ -1992,9 +1991,9 @@
 .ws-shell .agent-detail-card {
   border: 1px solid var(--ws-border);
   background:
-    radial-gradient(110% 70% at 100% 0%, rgba(166, 220, 192, 0.055), transparent 58%),
-    rgba(21, 41, 31, 0.92);
-  box-shadow: 0 22px 56px rgba(3, 10, 7, 0.32), inset 0 1px 0 rgba(242, 247, 242, 0.045);
+    radial-gradient(110% 70% at 100% 0%, rgba(89, 101, 216, 0.05), transparent 58%),
+    var(--ws-surface-elev);
+  box-shadow: 0 22px 56px rgba(16, 24, 40, 0.32), inset 0 1px 0 rgba(31, 41, 55, 0.045);
 }
 
 .ws-shell .agent-detail-head,
@@ -2018,15 +2017,15 @@
 }
 
 .ws-shell .agent-detail-badge {
-  border: 1px solid rgba(166, 220, 192, 0.28);
+  border: 1px solid rgba(89, 101, 216, 0.22);
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.1);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .agent-detail-block,
 .ws-shell .agent-latest-text {
   border-color: var(--ws-border);
-  background: rgba(11, 25, 19, 0.56);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .agent-detail-block h3,
@@ -2035,9 +2034,9 @@
 }
 
 .ws-shell .agent-detail-tags li {
-  border-color: rgba(166, 220, 192, 0.24);
+  border-color: rgba(89, 101, 216, 0.24);
   color: var(--ws-mint);
-  background: rgba(27, 50, 38, 0.85);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .agent-flow-node {
@@ -2055,7 +2054,7 @@
   place-items: center;
   border: 1px solid var(--ws-border);
   color: var(--ws-muted);
-  background: rgba(11, 25, 19, 0.72);
+  background: var(--ws-surface-sunk);
   box-shadow: none;
   font-family: var(--ws-mono);
   font-size: 9px;
@@ -2063,17 +2062,17 @@
 }
 
 .ws-shell .agent-flow-node.is-done .agent-flow-dot {
-  border-color: rgba(166, 220, 192, 0.4);
+  border-color: rgba(89, 101, 216, 0.4);
   color: var(--ws-mint);
-  background: rgba(166, 220, 192, 0.14);
+  background: rgba(89, 101, 216, 0.12);
   box-shadow: none;
 }
 
 .ws-shell .agent-flow-node.is-current .agent-flow-dot {
   border-color: var(--ws-mint);
-  color: #082017;
+  color: #1F2937;
   background: var(--ws-mint);
-  box-shadow: 0 0 0 4px rgba(166, 220, 192, 0.16);
+  box-shadow: 0 0 0 4px rgba(89, 101, 216, 0.14);
 }
 
 .ws-shell .agent-flow-label {
@@ -2093,11 +2092,11 @@
 }
 
 .ws-shell .chart-gridline {
-  stroke: rgba(166, 220, 192, 0.12);
+  stroke: rgba(89, 101, 216, 0.10);
 }
 
 .ws-shell .chart-axis {
-  stroke: rgba(166, 220, 192, 0.28);
+  stroke: rgba(89, 101, 216, 0.22);
 }
 
 .ws-shell .chart-value,
@@ -2124,8 +2123,8 @@
   padding: 16px;
   border: 1px solid var(--ws-border);
   border-radius: 14px;
-  background: rgba(21, 41, 31, 0.9);
-  box-shadow: 0 18px 44px rgba(3, 10, 7, 0.24);
+  background: var(--ws-surface-elev);
+  box-shadow: 0 18px 44px rgba(16, 24, 40, 0.24);
 }
 
 .ws-shell .history-search-label {
@@ -2148,11 +2147,11 @@
   min-width: 0;
   border-color: var(--ws-border);
   color: var(--ws-text);
-  background: rgba(11, 25, 19, 0.72);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .history-search input::placeholder {
-  color: rgba(163, 181, 170, 0.58);
+  color: #667085;
 }
 
 .ws-shell .history-search input:focus {
@@ -2162,9 +2161,9 @@
 }
 
 .ws-shell .history-search button {
-  border-color: rgba(166, 220, 192, 0.34);
-  color: #082017;
-  background: linear-gradient(180deg, #b9ebd3, #8ecfb0);
+  border-color: rgba(89, 101, 216, 0.34);
+  color: #1F2937;
+  background: linear-gradient(180deg, #E5E7EB, #98A2B3);
 }
 
 .ws-shell .history-search button:hover:not(:disabled) {
@@ -2174,18 +2173,18 @@
 .ws-shell .history-search .history-refresh {
   color: var(--ws-text);
   border-color: var(--ws-border-strong);
-  background: rgba(11, 25, 19, 0.55);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .history-search .history-refresh:hover:not(:disabled) {
-  background: rgba(166, 220, 192, 0.1);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .history-stat,
 .ws-shell .history-chart-card {
   border-color: var(--ws-border);
-  background: rgba(21, 41, 31, 0.9);
-  box-shadow: 0 14px 36px rgba(3, 10, 7, 0.24);
+  background: var(--ws-surface-elev);
+  box-shadow: 0 14px 36px rgba(16, 24, 40, 0.24);
 }
 
 .ws-shell .history-stat-label,
@@ -2200,20 +2199,20 @@
 
 .ws-shell .history-item {
   border-color: var(--ws-border);
-  background: rgba(21, 41, 31, 0.9);
+  background: var(--ws-surface-elev);
   color: var(--ws-muted);
 }
 
 .ws-shell .history-item:hover {
   border-color: var(--ws-border-strong);
-  background: rgba(27, 50, 38, 0.94);
-  box-shadow: 0 12px 30px rgba(3, 10, 7, 0.28);
+  background: var(--ws-surface-soft);
+  box-shadow: 0 12px 30px rgba(16, 24, 40, 0.28);
 }
 
 .ws-shell .history-item--active {
-  border-color: rgba(166, 220, 192, 0.55);
-  background: rgba(27, 50, 38, 0.98);
-  box-shadow: inset 0 0 0 1px rgba(166, 220, 192, 0.35);
+  border-color: rgba(89, 101, 216, 0.55);
+  background: var(--ws-surface-soft);
+  box-shadow: inset 0 0 0 1px rgba(89, 101, 216, 0.35);
 }
 
 .ws-shell .history-run-id {
@@ -2233,23 +2232,23 @@
 .ws-shell .history-meta span {
   border-color: var(--ws-border);
   color: var(--ws-muted);
-  background: rgba(11, 25, 19, 0.58);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .history-feedback.good {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.34);
-  background: rgba(166, 220, 192, 0.1);
+  border-color: rgba(89, 101, 216, 0.34);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .history-feedback.bad {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.35);
   background: rgba(226, 133, 122, 0.1);
 }
 
 .ws-shell .history-message--error {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
 }
 
 /* ---------- Quality page ---------- */
@@ -2257,11 +2256,11 @@
 .ws-shell .quality-state {
   border-color: var(--ws-border);
   color: var(--ws-muted);
-  background: rgba(21, 41, 31, 0.9);
+  background: var(--ws-surface-elev);
 }
 
 .ws-shell .quality-state--error {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.35);
   background: rgba(226, 133, 122, 0.08);
 }
@@ -2271,8 +2270,8 @@
 .ws-shell .quality-breakdown-card,
 .ws-shell .quality-notes {
   border-color: var(--ws-border);
-  background: rgba(21, 41, 31, 0.92);
-  box-shadow: 0 14px 36px rgba(3, 10, 7, 0.24);
+  background: var(--ws-surface-elev);
+  box-shadow: 0 14px 36px rgba(16, 24, 40, 0.24);
 }
 
 .ws-shell .quality-summary-card strong,
@@ -2293,11 +2292,11 @@
 }
 
 .ws-shell .quality-dial {
-  --quality-tone: #a6dcc0;
+  --quality-tone: #5965D8;
 }
 
 .ws-shell .quality-dial--mint {
-  --quality-tone: #76c9a2;
+  --quality-tone: #7C88F0;
 }
 
 .ws-shell .quality-dial--amber {
@@ -2309,17 +2308,17 @@
 }
 
 .ws-shell .quality-dial--slate {
-  --quality-tone: #8ca398;
+  --quality-tone: #D0D5DD;
 }
 
 .ws-shell .quality-dial-inner {
   fill: none;
-  stroke: rgba(166, 220, 192, 0.14);
+  stroke: rgba(89, 101, 216, 0.12);
   stroke-width: 1;
 }
 
 .ws-shell .quality-dial-track {
-  stroke: rgba(166, 220, 192, 0.14);
+  stroke: rgba(89, 101, 216, 0.12);
 }
 
 .ws-shell .quality-bar-label strong {
@@ -2327,12 +2326,12 @@
 }
 
 .ws-shell .quality-bar-track {
-  background: rgba(166, 220, 192, 0.12);
+  background: rgba(89, 101, 216, 0.10);
 }
 
 .ws-shell .quality-note {
   border-color: var(--ws-border);
-  background: rgba(11, 25, 19, 0.56);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .quality-note-run {
@@ -2342,17 +2341,17 @@
 .ws-shell .quality-note-tags span {
   border-color: var(--ws-border);
   color: var(--ws-muted);
-  background: rgba(27, 50, 38, 0.72);
+  background: var(--ws-surface-soft);
 }
 
 .ws-shell .quality-note-tags span.good {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.34);
-  background: rgba(166, 220, 192, 0.1);
+  border-color: rgba(89, 101, 216, 0.34);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .quality-note-tags span.bad {
-  color: #f0a79b;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.35);
   background: rgba(226, 133, 122, 0.1);
 }
@@ -2382,7 +2381,7 @@
 
 .ws-shell .admin-heading h1 span {
   font-style: italic;
-  background: linear-gradient(100deg, #d3f6e5, var(--ws-mint) 52%, var(--ws-sage));
+  background: linear-gradient(100deg, #EEF0FF, var(--ws-mint) 52%, var(--ws-sage));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -2401,27 +2400,27 @@
   border: 1px solid var(--ws-border-strong);
   border-radius: 9px;
   color: var(--ws-text);
-  background: rgba(21, 41, 31, 0.9);
+  background: var(--ws-surface-elev);
   font-size: 12px;
   font-weight: 600;
   transition: background 0.2s ease, border-color 0.2s ease;
 }
 
 .ws-shell .refresh-button:hover:not(:disabled) {
-  background: rgba(166, 220, 192, 0.12);
+  background: rgba(89, 101, 216, 0.10);
   border-color: var(--ws-mint);
 }
 
 .ws-shell .admin-alert {
-  color: #f4b0a6;
+  color: var(--ws-error-text, #B42318);
   border-color: rgba(226, 133, 122, 0.4);
   background: rgba(226, 133, 122, 0.1);
 }
 
 .ws-shell .admin-success {
   color: var(--ws-mint);
-  border-color: rgba(166, 220, 192, 0.36);
-  background: rgba(166, 220, 192, 0.1);
+  border-color: rgba(89, 101, 216, 0.36);
+  background: rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .queue-empty {
@@ -2429,7 +2428,7 @@
   border: 1px dashed var(--ws-border-strong);
   border-radius: 14px;
   color: var(--ws-muted);
-  background: rgba(21, 41, 31, 0.72);
+  background: var(--ws-surface-elev);
 }
 
 .ws-shell .review-queue {
@@ -2441,9 +2440,9 @@
   border: 1px solid var(--ws-border);
   border-radius: 14px;
   background:
-    radial-gradient(110% 70% at 100% 0%, rgba(166, 220, 192, 0.055), transparent 58%),
-    rgba(21, 41, 31, 0.92);
-  box-shadow: 0 22px 56px rgba(3, 10, 7, 0.32), inset 0 1px 0 rgba(242, 247, 242, 0.045);
+    radial-gradient(110% 70% at 100% 0%, rgba(89, 101, 216, 0.05), transparent 58%),
+    var(--ws-surface-elev);
+  box-shadow: 0 22px 56px rgba(16, 24, 40, 0.32), inset 0 1px 0 rgba(31, 41, 55, 0.045);
 }
 
 .ws-shell .review-meta h2 {
@@ -2466,12 +2465,12 @@
 .ws-shell .review-draft {
   border: 1px solid var(--ws-border);
   border-radius: 10px;
-  background: rgba(11, 25, 19, 0.56);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .review-reason {
   border-left: 3px solid var(--ws-gold);
-  background: linear-gradient(120deg, rgba(215, 177, 109, 0.07), rgba(11, 25, 19, 0.58));
+  background: linear-gradient(120deg, rgba(215, 177, 109, 0.07), var(--ws-surface-sunk));
 }
 
 .ws-shell .review-scenario {
@@ -2480,7 +2479,7 @@
 
 .ws-shell .review-draft {
   border-left: 3px solid var(--ws-mint);
-  background: linear-gradient(120deg, rgba(166, 220, 192, 0.08), rgba(11, 25, 19, 0.58));
+  background: linear-gradient(120deg, rgba(89, 101, 216, 0.08), var(--ws-surface-sunk));
 }
 
 .ws-shell .review-reason strong,
@@ -2508,7 +2507,7 @@
   border: 1px solid var(--ws-border);
   border-radius: 10px;
   color: var(--ws-mint);
-  background: rgba(11, 25, 19, 0.45);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .review-agents summary {
@@ -2518,7 +2517,7 @@
 
 .ws-shell .review-agent-list article {
   border-color: var(--ws-border);
-  background: rgba(21, 41, 31, 0.72);
+  background: var(--ws-surface-elev);
 }
 
 .ws-shell .review-agent-list strong {
@@ -2533,19 +2532,19 @@
 }
 
 .ws-shell .review-card textarea {
-  border-color: rgba(166, 220, 192, 0.16);
+  border-color: rgba(89, 101, 216, 0.14);
   color: var(--ws-text);
-  background: rgba(11, 25, 19, 0.72);
+  background: var(--ws-surface-sunk);
 }
 
 .ws-shell .review-card textarea::placeholder {
-  color: rgba(163, 181, 170, 0.56);
+  color: #667085;
 }
 
 .ws-shell .review-card textarea:focus {
   border-color: var(--ws-mint);
-  background: rgba(11, 25, 19, 0.92);
-  box-shadow: 0 0 0 3px rgba(166, 220, 192, 0.1);
+  background: var(--ws-surface-sunk);
+  box-shadow: 0 0 0 3px rgba(89, 101, 216, 0.08);
 }
 
 .ws-shell .review-actions .submit-button {
@@ -2558,13 +2557,13 @@
 
 .ws-shell .review-actions .review-edit {
   color: var(--ws-text);
-  border-color: rgba(166, 220, 192, 0.36);
-  background: rgba(166, 220, 192, 0.14);
+  border-color: rgba(89, 101, 216, 0.36);
+  background: rgba(89, 101, 216, 0.12);
   box-shadow: none;
 }
 
 .ws-shell .review-actions .review-edit:hover:not(:disabled) {
-  background: rgba(166, 220, 192, 0.22);
+  background: rgba(89, 101, 216, 0.18);
   border-color: var(--ws-mint);
 }
 
@@ -2583,7 +2582,7 @@
 .ws-shell .review-actions .submit-button:disabled {
   color: var(--ws-muted);
   border-color: var(--ws-border);
-  background: rgba(118, 168, 143, 0.12);
+  background: rgba(89, 101, 216, 0.12);
 }
 
 .ws-shell .review-progress {
@@ -2791,8 +2790,8 @@
   min-height: 36px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(166, 220, 192, 0.18);
-  background: rgba(166, 220, 192, 0.06);
+  border: 1px solid rgba(89, 101, 216, 0.16);
+  background: rgba(89, 101, 216, 0.04);
   color: var(--ws-text, #f2f7f2);
   font: inherit;
   font-size: 12px;
@@ -2801,34 +2800,39 @@
   transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 .theme-toggle-btn:hover {
-  background: rgba(166, 220, 192, 0.12);
-  border-color: rgba(166, 220, 192, 0.32);
+  background: rgba(89, 101, 216, 0.10);
+  border-color: rgba(89, 101, 216, 0.28);
 }
 
 /* Light mode (workspace) */
 .ws-shell[data-theme="light"] {
-  --ws-bg: #f4f8f6;
+  --ws-bg: #F7F8FC;
   --ws-surface: #ffffff;
-  --ws-surface-2: #f3f7f5;
-  --ws-surface-3: #eef4f1;
-  --ws-line: rgba(27, 67, 50, 0.12);
-  --ws-line-strong: rgba(27, 67, 50, 0.24);
-  --ws-text: #18362a;
-  --ws-muted: #5f746a;
-  --ws-dim: #7b8c84;
-  --ws-mint: #2f7a5b;
-  --ws-mint-soft: rgba(47, 122, 91, 0.1);
-  --ws-mint-glow: rgba(47, 122, 91, 0.16);
-  --ws-shadow: 0 10px 28px rgba(24, 54, 42, 0.08);
+  --ws-surface-2: #F9FAFB;
+  --ws-surface-3: #F2F4F7;
+  --ws-line: rgba(16, 24, 40, 0.08);
+  --ws-line-strong: rgba(16, 24, 40, 0.16);
+  --ws-text: #1F2937;
+  --ws-muted: #667085;
+  --ws-dim: #98A2B3;
+  --ws-mint: #5965D8;
+  --ws-mint-soft: rgba(89, 101, 216, 0.08);
+  --ws-mint-glow: rgba(89, 101, 216, 0.12);
+  --ws-surface-elev: #FFFFFF;
+  --ws-surface-sunk: #F7F8FC;
+  --ws-surface-soft: #EEF0FF;
+  --ws-error-text: #B42318;
+  --ws-sage: #4652C4;
+  --ws-shadow: 0 10px 28px rgba(16, 24, 40, 0.08);
   background:
-    radial-gradient(1100px 520px at 10% -10%, rgba(66, 150, 114, 0.10), transparent 60%),
-    linear-gradient(180deg, #f7faf8 0%, #eef4f1 100%);
+    radial-gradient(1100px 520px at 10% -10%, rgba(89, 101, 216, 0.06), transparent 60%),
+    linear-gradient(180deg, #F9FAFB 0%, #F2F4F7 100%);
   color: var(--ws-text);
 }
 .ws-shell[data-theme="light"] .ws-topbar,
 .ws-shell[data-theme="light"] .topbar {
   background: rgba(255, 255, 255, 0.88);
-  border-bottom-color: rgba(27, 67, 50, 0.1);
+  border-bottom-color: rgba(16, 24, 40, 0.06);
 }
 .ws-shell[data-theme="light"] .brand-mark,
 .ws-shell[data-theme="light"] .brand-name,
@@ -2839,7 +2843,7 @@
 .ws-shell[data-theme="light"] .section-heading h3,
 .ws-shell[data-theme="light"] .result-panel h2,
 .ws-shell[data-theme="light"] .history-panel h2 {
-  color: #18362a;
+  color: #1F2937;
 }
 .ws-shell[data-theme="light"] .brand-subtitle,
 .ws-shell[data-theme="light"] .intro p,
@@ -2847,31 +2851,31 @@
 .ws-shell[data-theme="light"] .ws-hero-copy p,
 .ws-shell[data-theme="light"] .hero-note,
 .ws-shell[data-theme="light"] .signed-in-user {
-  color: #5f746a;
+  color: #667085;
 }
 .ws-shell[data-theme="light"] .app-nav-link {
-  color: #567166;
+  color: #667085;
 }
 .ws-shell[data-theme="light"] .app-nav-link:hover,
 .ws-shell[data-theme="light"] .app-nav-link.is-active {
-  color: #18362a;
-  background: rgba(47, 122, 91, 0.08);
+  color: #1F2937;
+  background: rgba(89, 101, 216, 0.08);
 }
 .ws-shell[data-theme="light"] .theme-toggle-btn {
-  color: #18362a;
-  border-color: rgba(27, 67, 50, 0.16);
-  background: rgba(47, 122, 91, 0.06);
+  color: #1F2937;
+  border-color: rgba(16, 24, 40, 0.10);
+  background: rgba(89, 101, 216, 0.06);
 }
 .ws-shell[data-theme="light"] .logout-button,
 .ws-shell[data-theme="light"] .ghost-link-btn {
-  color: #24543f;
-  border-color: rgba(27, 67, 50, 0.16);
+  color: #4652C4;
+  border-color: rgba(16, 24, 40, 0.10);
   background: #ffffff;
 }
 .ws-shell[data-theme="light"] .connection-status {
   background: rgba(255,255,255,0.8);
-  border-color: rgba(27,67,50,0.12);
-  color: #4f665d;
+  border-color: rgba(16, 24, 40, 0.08);
+  color: #475467;
 }
 .ws-shell[data-theme="light"] .panel,
 .ws-shell[data-theme="light"] .sidebar-card,
@@ -2886,45 +2890,47 @@
 .ws-shell[data-theme="light"] .pending-state,
 .ws-shell[data-theme="light"] .empty-state {
   background: #ffffff;
-  border-color: rgba(27, 67, 50, 0.12);
-  box-shadow: 0 8px 24px rgba(24, 54, 42, 0.06);
-  color: #18362a;
+  border-color: rgba(16, 24, 40, 0.08);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.06);
+  color: #1F2937;
 }
-.ws-shell[data-theme="light"] .agent-card { background: #fbfdfc; }
+.ws-shell[data-theme="light"] .agent-card { background: #FFFFFF; }
 .ws-shell[data-theme="light"] .agent-card.is-active {
-  background: #f1f8f5;
-  border-color: rgba(47, 122, 91, 0.28);
+  background: #EEF0FF;
+  border-color: rgba(89, 101, 216, 0.24);
 }
 .ws-shell[data-theme="light"] .scenario-input,
 .ws-shell[data-theme="light"] .history-search-input,
 .ws-shell[data-theme="light"] .feedback-note,
 .ws-shell[data-theme="light"] .feedback-select {
-  background: #fbfdfc;
-  color: #18362a;
-  border-color: rgba(27, 67, 50, 0.18);
+  background: #FFFFFF;
+  color: #1F2937;
+  border-color: #D0D5DD;
 }
 .ws-shell[data-theme="light"] .scenario-input::placeholder,
-.ws-shell[data-theme="light"] .feedback-note::placeholder { color: #8a9a93; }
+.ws-shell[data-theme="light"] .feedback-note::placeholder { color: #98A2B3; }
 .ws-shell[data-theme="light"] .eyebrow,
 .ws-shell[data-theme="light"] .step-label,
 .ws-shell[data-theme="light"] .ws-mono-label,
 .ws-shell[data-theme="light"] .field-label {
-  color: #5f746a;
+  color: #667085;
 }
 .ws-shell[data-theme="light"] .sample-chip {
-  background: #f5faf7;
-  color: #355a4a;
-  border-color: rgba(27, 67, 50, 0.14);
+  background: #F9FAFB;
+  color: #475467;
+  border-color: #E5E7EB;
 }
-.ws-shell[data-theme="light"] .sample-chip:hover { background: #ebf5f0; }
+.ws-shell[data-theme="light"] .sample-chip:hover { background: #EEF0FF; }
+.ws-shell[data-theme="light"] .ws-stage-node { background: #EEF0FF; color: #4652C4; border-color: #D9DEFA; }
+.ws-shell[data-theme="light"] .template-chip { background: #F7F8FC; color: #475467; }
 .ws-shell[data-theme="light"] .recommendation-card,
 .ws-shell[data-theme="light"] .analysis-result,
 .ws-shell[data-theme="light"] .report-block,
 .ws-shell[data-theme="light"] .agent-result,
 .ws-shell[data-theme="light"] .agent-output-panel {
   background: #ffffff;
-  color: #29463a;
-  border-color: rgba(27, 67, 50, 0.12);
+  color: #344054;
+  border-color: rgba(16, 24, 40, 0.08);
 }
 .ws-shell[data-theme="light"] .recommendation-card p,
 .ws-shell[data-theme="light"] .analysis-result p,
@@ -2937,7 +2943,7 @@
 .ws-shell[data-theme="light"] .history-empty,
 .ws-shell[data-theme="light"] .scenario-meta,
 .ws-shell[data-theme="light"] .panel-copy {
-  color: #4f665d;
+  color: #475467;
 }
 .ws-shell[data-theme="light"] .result-label,
 .ws-shell[data-theme="light"] .report-k,
@@ -2945,60 +2951,64 @@
 .ws-shell[data-theme="light"] .agent-result h4,
 .ws-shell[data-theme="light"] .ws-metric-value,
 .ws-shell[data-theme="light"] .recommendation-head-row strong {
-  color: #1f4b3a;
+  color: #344054;
 }
 .ws-shell[data-theme="light"] .ws-metric,
 .ws-shell[data-theme="light"] .ws-executive-section,
 .ws-shell[data-theme="light"] .ws-decision-summary {
-  background: #f7faf8;
-  border-color: rgba(27, 67, 50, 0.1);
+  background: #F9FAFB;
+  border-color: rgba(16, 24, 40, 0.06);
 }
 .ws-shell[data-theme="light"] .hero-signal {
   background: rgba(255,255,255,0.72);
-  border-color: rgba(27,67,50,0.12);
-  color: #446155;
+  border-color: rgba(16, 24, 40, 0.08);
+  color: #475467;
 }
-.ws-shell[data-theme="light"] .hero-signal-dot { box-shadow: 0 0 0 4px rgba(47,122,91,0.12); }
+.ws-shell[data-theme="light"] .hero-signal-dot { box-shadow: 0 0 0 4px rgba(89, 101, 216, 0.12); }
 .ws-shell[data-theme="light"] .history-run-status,
 .ws-shell[data-theme="light"] .report-badge {
-  border-color: rgba(27,67,50,0.12);
+  border-color: rgba(16, 24, 40, 0.08);
 }
 .ws-shell[data-theme="light"] .agent-tab {
-  background: #f6faf8;
-  color: #355a4a;
-  border-color: rgba(27,67,50,0.12);
+  background: #F9FAFB;
+  color: #475467;
+  border-color: rgba(16, 24, 40, 0.08);
 }
 .ws-shell[data-theme="light"] .agent-tab.is-active {
-  background: #eaf5ef;
-  color: #18362a;
-  border-color: rgba(47,122,91,0.28);
+  background: #EEF0FF;
+  color: #1F2937;
+  border-color: rgba(89, 101, 216, 0.28);
 }
 .ws-shell[data-theme="light"] .ws-how,
 .ws-shell[data-theme="light"] .ws-how-step {
-  color: #4f665d;
+  color: #475467;
 }
 .ws-shell[data-theme="light"] .ws-how-step {
-  background: #f7faf8;
-  border-color: rgba(27,67,50,0.1);
+  background: #F9FAFB;
+  border-color: rgba(16, 24, 40, 0.06);
 }
 .ws-shell[data-theme="light"] .loading-state,
 .ws-shell[data-theme="light"] .agent-exec-card {
-  background: #f7faf8;
-  border-color: rgba(27,67,50,0.1);
-  color: #4f665d;
+  background: #F9FAFB;
+  border-color: rgba(16, 24, 40, 0.06);
+  color: #475467;
 }
 .ws-shell[data-theme="light"] .brand-icon {
-  box-shadow: 0 8px 18px rgba(24,54,42,0.12);
+  box-shadow: 0 8px 18px rgba(16, 24, 40, 0.10);
 }
 .ws-shell[data-theme="light"] .ws-pipeline-label,
 .ws-shell[data-theme="light"] .ws-pipeline-step-name,
 .ws-shell[data-theme="light"] .history-run-id {
-  color: #567166;
+  color: #667085;
 }
 .ws-shell[data-theme="light"] .ws-pipeline-step {
-  background: #f7faf8;
-  border-color: rgba(27,67,50,0.1);
+  background: #F9FAFB;
+  border-color: rgba(16, 24, 40, 0.06);
 }
 .ws-shell[data-theme="light"] .ws-pipeline-step.is-completed {
-  background: #eff8f3;
+  background: #EEF0FF;
 }
+
+
+
+

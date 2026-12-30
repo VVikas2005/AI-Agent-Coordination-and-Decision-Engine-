@@ -331,6 +331,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   const [scenario, setScenario] = useState("");
   const [agents, setAgents] = useState([]);
   const [result, setResult] = useState(null);
+  const [theme, setTheme] = useState(() => localStorage.getItem("aide-theme") || "dark");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
   const [isEnhancing, setIsEnhancing] = useState(false);
@@ -604,6 +605,11 @@ function UserWorkspace({ token, currentUser, onLogout }) {
     }
   }
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("aide-theme", theme);
+  }, [theme]);
+
   const navItems = [
     { id: "workspace", label: "Workspace", icon: NAV_ICONS.workspace },
     { id: "agents", label: "Agents", icon: NAV_ICONS.agents },
@@ -636,7 +642,7 @@ function UserWorkspace({ token, currentUser, onLogout }) {
   ].filter((section) => section.items.length > 0);
 
   return (
-    <div className="app ws-shell">
+    <div className="app ws-shell" data-theme={theme}>
       <header className="topbar topbar-nav">
         <BrandMark subtitle="AI coordination platform" />
         <nav className="app-nav" aria-label="Primary">
@@ -657,6 +663,16 @@ function UserWorkspace({ token, currentUser, onLogout }) {
           ))}
         </nav>
         <div className="topbar-actions">
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
+            <span>{theme === "dark" ? "Light" : "Dark"}</span>
+          </button>
           <div
             className={`connection-status connection-status--${backendStatus}`}
             role="status"
@@ -1068,27 +1084,6 @@ function UserWorkspace({ token, currentUser, onLogout }) {
                       </div>
                     ) : null}
 
-                    <div className="ws-governance">
-                      <div className="ws-governance-head">
-                        <Icon name="lock" size={15} />
-                        <span className="ws-mono-label">HUMAN GOVERNANCE</span>
-                      </div>
-                      <div className="ws-governance-body">
-                        <strong>
-                          {result.review_action === "manual"
-                            ? "Human-approved recommendation"
-                            : executive.humanReview
-                              ? "Human review required"
-                              : "Human review not required"}
-                        </strong>
-                        <p>
-                          {executive.reviewReason ||
-                            (result.review_action === "manual"
-                              ? "Published by an administrator after review."
-                              : "Decision support only — verify critical assumptions and context before acting.")}
-                        </p>
-                      </div>
-                    </div>
 
                     {result.review_action !== "manual" && <EvidencePanel evidence={result.evidence} />}
 

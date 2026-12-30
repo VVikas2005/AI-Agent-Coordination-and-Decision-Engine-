@@ -192,3 +192,11 @@ code {
 .auth-shell select {
   font: inherit;
 }
+
+html[data-theme="light"] body {
+  background: #f4f8f6;
+  color: #18362a;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+}

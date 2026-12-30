@@ -2782,3 +2782,223 @@
     transform: none;
   }
 }
+
+/* Theme toggle */
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(166, 220, 192, 0.18);
+  background: rgba(166, 220, 192, 0.06);
+  color: var(--ws-text, #f2f7f2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.theme-toggle-btn:hover {
+  background: rgba(166, 220, 192, 0.12);
+  border-color: rgba(166, 220, 192, 0.32);
+}
+
+/* Light mode (workspace) */
+.ws-shell[data-theme="light"] {
+  --ws-bg: #f4f8f6;
+  --ws-surface: #ffffff;
+  --ws-surface-2: #f3f7f5;
+  --ws-surface-3: #eef4f1;
+  --ws-line: rgba(27, 67, 50, 0.12);
+  --ws-line-strong: rgba(27, 67, 50, 0.24);
+  --ws-text: #18362a;
+  --ws-muted: #5f746a;
+  --ws-dim: #7b8c84;
+  --ws-mint: #2f7a5b;
+  --ws-mint-soft: rgba(47, 122, 91, 0.1);
+  --ws-mint-glow: rgba(47, 122, 91, 0.16);
+  --ws-shadow: 0 10px 28px rgba(24, 54, 42, 0.08);
+  background:
+    radial-gradient(1100px 520px at 10% -10%, rgba(66, 150, 114, 0.10), transparent 60%),
+    linear-gradient(180deg, #f7faf8 0%, #eef4f1 100%);
+  color: var(--ws-text);
+}
+.ws-shell[data-theme="light"] .ws-topbar,
+.ws-shell[data-theme="light"] .topbar {
+  background: rgba(255, 255, 255, 0.88);
+  border-bottom-color: rgba(27, 67, 50, 0.1);
+}
+.ws-shell[data-theme="light"] .brand-mark,
+.ws-shell[data-theme="light"] .brand-name,
+.ws-shell[data-theme="light"] .intro h1,
+.ws-shell[data-theme="light"] .intro h2,
+.ws-shell[data-theme="light"] .ws-hero-copy h1,
+.ws-shell[data-theme="light"] .section-heading h2,
+.ws-shell[data-theme="light"] .section-heading h3,
+.ws-shell[data-theme="light"] .result-panel h2,
+.ws-shell[data-theme="light"] .history-panel h2 {
+  color: #18362a;
+}
+.ws-shell[data-theme="light"] .brand-subtitle,
+.ws-shell[data-theme="light"] .intro p,
+.ws-shell[data-theme="light"] .section-heading p,
+.ws-shell[data-theme="light"] .ws-hero-copy p,
+.ws-shell[data-theme="light"] .hero-note,
+.ws-shell[data-theme="light"] .signed-in-user {
+  color: #5f746a;
+}
+.ws-shell[data-theme="light"] .app-nav-link {
+  color: #567166;
+}
+.ws-shell[data-theme="light"] .app-nav-link:hover,
+.ws-shell[data-theme="light"] .app-nav-link.is-active {
+  color: #18362a;
+  background: rgba(47, 122, 91, 0.08);
+}
+.ws-shell[data-theme="light"] .theme-toggle-btn {
+  color: #18362a;
+  border-color: rgba(27, 67, 50, 0.16);
+  background: rgba(47, 122, 91, 0.06);
+}
+.ws-shell[data-theme="light"] .logout-button,
+.ws-shell[data-theme="light"] .ghost-link-btn {
+  color: #24543f;
+  border-color: rgba(27, 67, 50, 0.16);
+  background: #ffffff;
+}
+.ws-shell[data-theme="light"] .connection-status {
+  background: rgba(255,255,255,0.8);
+  border-color: rgba(27,67,50,0.12);
+  color: #4f665d;
+}
+.ws-shell[data-theme="light"] .panel,
+.ws-shell[data-theme="light"] .sidebar-card,
+.ws-shell[data-theme="light"] .history-run-card,
+.ws-shell[data-theme="light"] .agent-card,
+.ws-shell[data-theme="light"] .agent-detail,
+.ws-shell[data-theme="light"] .agents-visual-card,
+.ws-shell[data-theme="light"] .quality-card,
+.ws-shell[data-theme="light"] .quality-metric,
+.ws-shell[data-theme="light"] .quality-next,
+.ws-shell[data-theme="light"] .feedback-card,
+.ws-shell[data-theme="light"] .pending-state,
+.ws-shell[data-theme="light"] .empty-state {
+  background: #ffffff;
+  border-color: rgba(27, 67, 50, 0.12);
+  box-shadow: 0 8px 24px rgba(24, 54, 42, 0.06);
+  color: #18362a;
+}
+.ws-shell[data-theme="light"] .agent-card { background: #fbfdfc; }
+.ws-shell[data-theme="light"] .agent-card.is-active {
+  background: #f1f8f5;
+  border-color: rgba(47, 122, 91, 0.28);
+}
+.ws-shell[data-theme="light"] .scenario-input,
+.ws-shell[data-theme="light"] .history-search-input,
+.ws-shell[data-theme="light"] .feedback-note,
+.ws-shell[data-theme="light"] .feedback-select {
+  background: #fbfdfc;
+  color: #18362a;
+  border-color: rgba(27, 67, 50, 0.18);
+}
+.ws-shell[data-theme="light"] .scenario-input::placeholder,
+.ws-shell[data-theme="light"] .feedback-note::placeholder { color: #8a9a93; }
+.ws-shell[data-theme="light"] .eyebrow,
+.ws-shell[data-theme="light"] .step-label,
+.ws-shell[data-theme="light"] .ws-mono-label,
+.ws-shell[data-theme="light"] .field-label {
+  color: #5f746a;
+}
+.ws-shell[data-theme="light"] .sample-chip {
+  background: #f5faf7;
+  color: #355a4a;
+  border-color: rgba(27, 67, 50, 0.14);
+}
+.ws-shell[data-theme="light"] .sample-chip:hover { background: #ebf5f0; }
+.ws-shell[data-theme="light"] .recommendation-card,
+.ws-shell[data-theme="light"] .analysis-result,
+.ws-shell[data-theme="light"] .report-block,
+.ws-shell[data-theme="light"] .agent-result,
+.ws-shell[data-theme="light"] .agent-output-panel {
+  background: #ffffff;
+  color: #29463a;
+  border-color: rgba(27, 67, 50, 0.12);
+}
+.ws-shell[data-theme="light"] .recommendation-card p,
+.ws-shell[data-theme="light"] .analysis-result p,
+.ws-shell[data-theme="light"] .agent-result p,
+.ws-shell[data-theme="light"] .report-block p,
+.ws-shell[data-theme="light"] .report-block li,
+.ws-shell[data-theme="light"] .ws-executive-section li,
+.ws-shell[data-theme="light"] .empty-state p,
+.ws-shell[data-theme="light"] .history-run-meta,
+.ws-shell[data-theme="light"] .history-empty,
+.ws-shell[data-theme="light"] .scenario-meta,
+.ws-shell[data-theme="light"] .panel-copy {
+  color: #4f665d;
+}
+.ws-shell[data-theme="light"] .result-label,
+.ws-shell[data-theme="light"] .report-k,
+.ws-shell[data-theme="light"] .history-run-top strong,
+.ws-shell[data-theme="light"] .agent-result h4,
+.ws-shell[data-theme="light"] .ws-metric-value,
+.ws-shell[data-theme="light"] .recommendation-head-row strong {
+  color: #1f4b3a;
+}
+.ws-shell[data-theme="light"] .ws-metric,
+.ws-shell[data-theme="light"] .ws-executive-section,
+.ws-shell[data-theme="light"] .ws-decision-summary {
+  background: #f7faf8;
+  border-color: rgba(27, 67, 50, 0.1);
+}
+.ws-shell[data-theme="light"] .hero-signal {
+  background: rgba(255,255,255,0.72);
+  border-color: rgba(27,67,50,0.12);
+  color: #446155;
+}
+.ws-shell[data-theme="light"] .hero-signal-dot { box-shadow: 0 0 0 4px rgba(47,122,91,0.12); }
+.ws-shell[data-theme="light"] .history-run-status,
+.ws-shell[data-theme="light"] .report-badge {
+  border-color: rgba(27,67,50,0.12);
+}
+.ws-shell[data-theme="light"] .agent-tab {
+  background: #f6faf8;
+  color: #355a4a;
+  border-color: rgba(27,67,50,0.12);
+}
+.ws-shell[data-theme="light"] .agent-tab.is-active {
+  background: #eaf5ef;
+  color: #18362a;
+  border-color: rgba(47,122,91,0.28);
+}
+.ws-shell[data-theme="light"] .ws-how,
+.ws-shell[data-theme="light"] .ws-how-step {
+  color: #4f665d;
+}
+.ws-shell[data-theme="light"] .ws-how-step {
+  background: #f7faf8;
+  border-color: rgba(27,67,50,0.1);
+}
+.ws-shell[data-theme="light"] .loading-state,
+.ws-shell[data-theme="light"] .agent-exec-card {
+  background: #f7faf8;
+  border-color: rgba(27,67,50,0.1);
+  color: #4f665d;
+}
+.ws-shell[data-theme="light"] .brand-icon {
+  box-shadow: 0 8px 18px rgba(24,54,42,0.12);
+}
+.ws-shell[data-theme="light"] .ws-pipeline-label,
+.ws-shell[data-theme="light"] .ws-pipeline-step-name,
+.ws-shell[data-theme="light"] .history-run-id {
+  color: #567166;
+}
+.ws-shell[data-theme="light"] .ws-pipeline-step {
+  background: #f7faf8;
+  border-color: rgba(27,67,50,0.1);
+}
+.ws-shell[data-theme="light"] .ws-pipeline-step.is-completed {
+  background: #eff8f3;
+}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Layers,
   CheckCircle2,
@@ -10,6 +11,8 @@ import {
   Scale,
   Send,
   Sparkles,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
 
 const STAT_ICONS = {
@@ -71,6 +74,9 @@ export default function DashboardPage({
 
   const feedback = quality?.feedback || {};
   const reviews = quality?.reviews || {};
+  const [fbVote, setFbVote] = useState(null);
+  const [fbNote, setFbNote] = useState("");
+  const [fbSaved, setFbSaved] = useState(false);
 
   return (
     <div className="sa-page">
@@ -165,6 +171,63 @@ export default function DashboardPage({
           </div>
         </section>
       </div>
+
+      <section className="sa-panel">
+        <div className="sa-panel-head">
+          <div>
+            <p className="sa-panel-eyebrow">FEEDBACK</p>
+            <h3 className="sa-panel-title">Decision &amp; platform feedback</h3>
+          </div>
+          {fbSaved && <span className="sa-pill sa-pill--success">Thank you for your feedback</span>}
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center", marginBottom: "12px" }}>
+          <button
+            type="button"
+            className={`sa-btn ${fbVote === true ? "sa-btn-primary" : "sa-btn-secondary"}`}
+            onClick={() => { setFbVote(true); setFbSaved(false); }}
+          >
+            <ThumbsUp size={14} />
+            <span>Helpful</span>
+          </button>
+          <button
+            type="button"
+            className={`sa-btn ${fbVote === false ? "sa-btn-primary" : "sa-btn-secondary"}`}
+            onClick={() => { setFbVote(false); setFbSaved(false); }}
+          >
+            <ThumbsDown size={14} />
+            <span>Needs improvement</span>
+          </button>
+          <span style={{ fontSize: "12.5px", color: "var(--text-muted)", marginLeft: "auto" }}>
+            Feedback rate: <strong>{qualityStatus === "ready" && typeof feedback.feedback_rate === "number" ? `${feedback.feedback_rate.toFixed(1)}%` : "—"}</strong>
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <input
+            type="text"
+            value={fbNote}
+            onChange={(e) => { setFbNote(e.target.value); setFbSaved(false); }}
+            placeholder="Share a quick note on decision quality or UI experience..."
+            style={{
+              flex: 1,
+              minWidth: "240px",
+              padding: "9px 12px",
+              borderRadius: "var(--radius-sm)",
+              border: "1px solid var(--border)",
+              background: "var(--input-bg)",
+              color: "var(--text)",
+              fontSize: "13px",
+            }}
+          />
+          <button
+            type="button"
+            className="sa-btn sa-btn-primary"
+            disabled={fbVote === null && !fbNote.trim()}
+            onClick={() => { setFbSaved(true); setFbNote(""); }}
+          >
+            Submit feedback
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

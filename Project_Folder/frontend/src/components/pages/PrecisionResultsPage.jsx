@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, ShieldAlert, CheckCircle2, Compass, Layers, ArrowRight } from "lucide-react";
+import DecisionVisual from "../../DecisionVisual";
 import BriefExport from "../../BriefExport";
 import EvidencePanel from "../../EvidencePanel";
 import ReportDetails from "../../ReportDetails";
@@ -124,6 +125,10 @@ export default function PrecisionResultsPage({ result, onNavigate }) {
           </div>
         </div>
 
+        <DecisionVisual result={result} />
+
+        <details style={{ marginBottom: "16px" }}>
+        <summary>Read the written summary</summary>
         {/* 1. Executive Summary */}
         <div className="sa-recommendation-box" style={{ marginBottom: "16px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
@@ -210,6 +215,8 @@ export default function PrecisionResultsPage({ result, onNavigate }) {
             </ol>
           </div>
         )}
+
+        </details>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginTop: "8px" }}>
           <button

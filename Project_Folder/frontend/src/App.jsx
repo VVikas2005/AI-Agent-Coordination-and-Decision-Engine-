@@ -22,6 +22,7 @@ import {
   getDecisionSummary,
   getRiskSummary,
 } from "./WorkspaceVisuals";
+import DecisionVisual from "./DecisionVisual";
 import { API_BASE_URL, apiRequest, UNAUTHORIZED_EVENT } from "./api";
 
 const AGENT_DETAILS = {
@@ -985,6 +986,8 @@ function UserWorkspace({ token, currentUser, onLogout, theme, onToggleTheme }) {
                         <span className="ws-mono-label">ANALYSIS COMPLETE</span>
                         <h3>Decision brief ready</h3>
                       </div>
+
+                      <DecisionVisual result={result} />
 
                       <div className="ws-brief-overview">
                         <div className="ws-brief-metrics">

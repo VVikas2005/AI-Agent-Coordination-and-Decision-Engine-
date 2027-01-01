@@ -1140,7 +1140,7 @@ def _normalize_outcome(raw: dict[str, Any]) -> tuple[str, str]:
         return legacy, rich
     if value in {"final", "conditional", "insufficient_information"}:
         return value, value
-    return ("conditional" if as_list(raw.get("missing_information")) else "final"), "conditional"
+    return "conditional", "conditional"
 
 
 def _normalize_decision(raw: dict[str, Any]) -> dict[str, Any]:
@@ -1503,7 +1503,7 @@ def _schema_hint(role_id: str) -> str:
         "planning": '{"objective":"","scenario_summary":"","problem_statement":"","decision_type":"","explicit_facts":[],"assumptions":[],"constraints":[],"budget_amount":null,"budget_currency":null,"deadline":null,"stakeholders":[],"evaluation_criteria":[{"name":"","weight":0.25,"reason":""}],"tasks":[{"task":"","owner_agent":"","priority":"high","success_signal":""}],"missing_information":[],"risks":[],"success_criteria":[]}',
         "research": '{"known_evidence":[],"missing_information":[{"item":"","why_it_matters":"","how_to_verify":"","owner":"","priority":"critical|high|medium|low"}],"possible_strategies":[],"assumptions":[],"contradictions":[]}',
         "analysis": '{"options":[{"name":"","description":"","benefits":[],"disadvantages":[],"risks":[{"risk":"","likelihood":"medium","impact":"medium","severity":"medium","mitigation":""}],"estimated_cost":"Unknown","time_required":"Unknown","feasibility":"","expected_impact":""}],"comparison_summary":"","cost_benefit_analysis":"","feasibility_analysis":"","risk_comparison":"","recommended_direction":""}',
-        "decision": '{"decision_outcome":"conditional","selected_option":"","decision":"","reason":"","trade_offs":[],"alternatives_considered":[{"name":"","reason_not_selected":""}],"assumptions":[],"missing_information":[],"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":[],"contingency_plan":[],"expected_outcomes":[],"human_review_required":true,"human_review_reason":"","confidence":"medium"}',
+        "decision": '{"decision_outcome":"conditional","selected_option":"","decision":"","reason":"","trade_offs":[],"alternatives_considered":[{"name":"","reason_not_selected":""}],"assumptions":[],"missing_information":[],"risks":[],"mitigations":[],"decision_triggers":[],"next_steps":[],"contingency_plan":[],"expected_outcomes":[],"facts_used":[],"estimated_cost_amount":null,"human_review_required":false,"human_review_reason":"","confidence":"medium"}',
         "response": '{"executive_summary":"","planning_summary":"","research_summary":"","evidence_and_sources":[],"alternatives_comparison":"","decision_matrix_summary":"","risk_assessment":"","final_recommendation":"","root_cause_analysis":[],"immediate_risks":[],"long_term_risks":[],"assumptions_and_limitations":[],"final_conclusion":"","confidence":"medium"}',
     }
     return hints.get(role_id, "{}")
@@ -1522,6 +1522,8 @@ _ROLE_INSTRUCTIONS = {
         "constraints automatically. The system also attaches sources, NOT_PERFORMED findings, research_limitations "
         "and verification_actions; do not output them. Provide 3-4 missing_information items (why_it_matters and "
         "how_to_verify <=8 words each, owner 1-3 words, priority one of critical/high/medium/low), 2-3 possible_strategies, "
+        "Use critical or high only when acting without it risks safety, legal, major financial or irreversible harm; "
+        "everyday details are medium or low. "
         "and <=2 assumptions/contradictions. External research was NOT performed: never write URLs, https://, www., "
         "or claim any online/report lookup was done."
     ),
@@ -1537,7 +1539,9 @@ _ROLE_INSTRUCTIONS = {
         "decision is ONE clear sentence naming that option and action. decision_outcome must be final, conditional, "
         "or insufficient_information. alternatives_considered lists the OTHER 1-2 option names with reason_not_selected. "
         "Use 1-3 short items (<=10 words) per list. mitigations must contain concrete actions for risks. "
-        "human_review_required is true and human_review_reason gives a specific non-empty reason."
+        "human_review_required is false for routine, reversible, low-risk choices. Set it true only for safety, legal, "
+        "fraud, major financial or irreversible risk, or when no safe choice can be made; then give the reason. "
+        "facts_used copies 1-3 scenario facts. estimated_cost_amount is a number only if stated, else null."
     ),
     "response": (
         "Rules for this role: use ONE short sentence (<=25 words) per text field and 2-3 short items (<=10 words "
@@ -1551,7 +1555,7 @@ _NUM_PREDICT_BY_ROLE = {
     "planning": 850,
     "research": 700,
     "analysis": 1000,
-    "decision": 850,
+    "decision": 950,
     "response": 1050,
 }
 
@@ -1621,13 +1625,13 @@ def _upstream_blocks(role_id: str, context: dict[str, Any]) -> list[str]:
     elif role_id == "decision":
         add(
             "Planning Agent output (JSON):",
-            _pick_fields(plan, ("objective", "constraints", "mandatory_constraints", "budget_amount", "deadline")),
-            700,
+            _pick_fields(plan, ("objective", "constraints", "mandatory_constraints", "budget_amount", "deadline", "evaluation_criteria")),
+            900,
         )
         add(
             "Research Agent output (JSON):",
-            _pick_fields(research, ("missing_information", "contradictions")),
-            900,
+            _pick_fields(research, ("known_evidence", "missing_information", "assumptions", "contradictions")),
+            1400,
         )
         slim_options = [
             _pick_fields(o, ("name", "description", "benefits", "disadvantages", "risks", "estimated_cost", "time_required", "feasibility", "expected_impact"))
@@ -1642,6 +1646,14 @@ def _upstream_blocks(role_id: str, context: dict[str, Any]) -> list[str]:
                 "recommended_direction": analysis.get("recommended_direction", ""),
             },
             2200,
+        )
+        add(
+            "Option scores (higher is better):",
+            [
+                {"name": row.get("name"), "score": row.get("weighted_score")}
+                for row in (analysis.get("decision_matrix") or {}).get("rows", [])
+            ],
+            500,
         )
         names = [as_text(o.get("name")) for o in (analysis.get("options") or []) if isinstance(o, dict) and as_text(o.get("name"))]
         blocks.append(f"\nOption names (selected_option must be one of these exact strings):\n{_json_dumps(names, 500)}")
@@ -1806,7 +1818,12 @@ async def _run_agent(role: AgentRole, scenario: str, context: dict[str, Any], cl
         structured, research_notes = _normalize_for_role(role.id, raw, context, scenario), []
     issues = research_notes + _validate_role(role.id, structured, scenario, context)
     # one self-correction pass for errors
-    errors = [i for i in issues if i.get("severity") == "error"]
+    def _needs_retry(issue: dict[str, str]) -> bool:
+        return issue.get("severity") == "error" or (
+            issue.get("agent") == "decision" and issue.get("field") == "selected_option"
+        )
+
+    errors = [i for i in issues if _needs_retry(i)]
     if errors:
         correction = "\n".join(f"- [{i['field']}] {i['issue']}" for i in errors[:5])
         try:
@@ -1827,7 +1844,7 @@ async def _run_agent(role: AgentRole, scenario: str, context: dict[str, Any], cl
             else:
                 structured2, notes2 = _normalize_for_role(role.id, raw2, context, scenario), []
             issues2 = notes2 + _validate_role(role.id, structured2, scenario, context)
-            errors2 = [i for i in issues2 if i.get("severity") == "error"]
+            errors2 = [i for i in issues2 if _needs_retry(i)]
             old_keys = {(i.get("field"), i.get("issue")) for i in errors}
             new_keys = {(i.get("field"), i.get("issue")) for i in errors2}
             # Accept only a strict improvement: fewer errors and no new error.
@@ -2240,7 +2257,14 @@ def _missing_information_requires_review(
         return True, "Essential information is missing; a safe decision cannot yet be made."
     if "high" in priorities and not qualified:
         return True, "Essential information is missing and must be verified before acting."
-    if has_missing and not informational_request and not qualified:
+    minor_gaps_only = bool(priorities) and all(p in {"medium", "low"} for p in priorities)
+    clear_final = (
+        as_text(decision.get("decision_outcome")).casefold() == "final"
+        and bool(as_text(decision.get("selected_option")))
+        and decision.get("human_review_required") is False
+        and not decision.get("violates_mandatory_constraints", False)
+    )
+    if has_missing and not qualified and not (clear_final and minor_gaps_only):
         return True, "Essential information is missing for this decision and must be verified before acting."
     return False, None
 
@@ -2409,6 +2433,17 @@ async def analyze_scenario(
         bool(evidence.missing),
         is_informational_request(scenario),
     )
+    # Unknowns the user stated themselves still need review unless the
+    # recommendation is explicitly conditional.
+    if (
+        not missing_requires_review
+        and understanding.get("unknowns")
+        and evidence.missing
+        and not qualified_recommendation
+        and not is_informational_request(scenario)
+    ):
+        missing_requires_review = True
+        missing_review_reason = "The scenario states unknown information that must be verified before acting."
     if missing_requires_review:
         requires_approval = True
         approval_bases.append(
@@ -2475,6 +2510,12 @@ async def analyze_scenario(
         basis=confidence_basis,
     )
 
+    final_confidence = _norm_conf(decision.get("confidence"), "medium")
+    if evidence.missing and final_confidence == "high":
+        final_confidence = "medium"
+    if critical or agent_errors or has_contradictions or mandatory_reason:
+        final_confidence = direction_conf
+
     return ScenarioAnalysisResponse(
         scenario=scenario,
         model=client.model,
@@ -2484,9 +2525,7 @@ async def analyze_scenario(
         approval_reason=approval_reason,
         evidence=evidence,
         decision_outcome=as_text(decision.get("decision_outcome"), "conditional"),
-        confidence=_norm_conf(decision.get("confidence"), "medium") if not (
-            critical or agent_errors or has_contradictions or mandatory_reason
-        ) else direction_conf,
+        confidence=final_confidence,
         report=report,
         validation=deduped,
         agent_statuses=statuses,

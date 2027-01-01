@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import DecisionVisual from "./DecisionVisual";
 import EvidencePanel from "./EvidencePanel";
 import QualityDashboard from "./QualityDashboard";
 import { Icon } from "./WorkspaceVisuals";
@@ -337,7 +338,11 @@ function AdminDashboard({ token, currentUser, onLogout, theme = "dark", onToggle
                             Edit AI draft
                           </button>
                         </div>
-                        <p>{cleanText(review.draft_recommendation)}</p>
+                        <DecisionVisual result={review} />
+                        <details>
+                          <summary>Read the full AI draft</summary>
+                          <p>{cleanText(review.draft_recommendation)}</p>
+                        </details>
                       </div>
 
                       <EvidencePanel evidence={review.evidence} compact />

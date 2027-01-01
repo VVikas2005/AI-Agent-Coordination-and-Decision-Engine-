@@ -481,9 +481,6 @@ async def _execute_and_store_analysis(
             scenario,
             ollama_client,
             past_runs=relevant_runs,
-            external_sources=external_sources,
-            external_search_error=external_search_error,
-            on_progress=on_progress,
         )
     except OllamaUnavailable as error:
         analysis = build_unavailable_fallback(scenario, str(error))
